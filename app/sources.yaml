@@ -501,7 +501,10 @@ continents:
               - name: Seneweb
                 url: https://www.seneweb.com/feed
               - name: APS
-                url: https://aps.sn/feed/
+                # SMA-907: aps.sn/feed/ (and /rss, which redirects to it) 403s the prod IP
+                # since Nov 19 and off-VM too (Cloudflare challenge on that path only);
+                # the publisher's main news-wire category feed is served fine.
+                url: https://aps.sn/category/actualites/feed/
           - name: Guinea
             sources:
               - name: Guineenews
@@ -639,8 +642,12 @@ continents:
             sources:
               - name: News Diggers
                 url: https://diggers.news/feed/
-              - name: Times of Zambia
-                url: https://times.co.zm/feed/
+              # SMA-907: Times of Zambia (times.co.zm/feed/) has served a SeedProd
+              # "We're Making Improvements!" maintenance page for every URL since
+              # ~Nov 17 (newest post Nov 16), hence "unparseable feed". Not a parser
+              # problem; replaced until the site is back.
+              - name: Zambia Monitor
+                url: https://www.zambiamonitor.com/feed/
               - name: Lusaka Times
                 url: http://feeds.feedburner.com/lusakatimes/hyJU
           - name: Zimbabwe
@@ -669,8 +676,12 @@ continents:
                 url: https://www.dailymaverick.co.za/dmrss/
               - name: IOL
                 url: https://www.iol.co.za/rss
-              - name: SABC News
-                url: https://www.sabcnews.com/sabcnews/feed/
+              # SMA-907: SABC News (www.sabcnews.com/sabcnews/feed/) has timed out
+              # from prod since Nov 20 (ConnectTimeout); no alternate host found
+              # (sabc.co.za's corporate feed is stale, newest Nov 16). Replaced with
+              # eNCA, another national TV news broadcaster. Re-add SABC once it answers.
+              - name: eNCA
+                url: https://www.enca.com/rss.xml
           - name: Namibia
             sources:
               - name: The Namibian
@@ -741,7 +752,9 @@ continents:
           - name: Jordan
             sources:
               - name: Roya News
-                url: https://royanews.tv/rss
+                # SMA-907: royanews.tv/rss 403s the prod IP since Nov 24 (off-VM: 403 or a
+                # dropped connection); the same Arabic feed via the publisher's en. host.
+                url: https://en.royanews.tv/rss
               - name: Jordan News
                 url: https://www.jordannews.jo/rss
       - slug: gulf-states
