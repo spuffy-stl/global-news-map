@@ -7,8 +7,10 @@ six continent slugs) in SMA-360.
 import hashlib
 import math
 import os
+import re
 import sqlite3
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 from . import config
@@ -713,23 +715,28 @@ def _near_headlines(words, limit):
     words = list(dict.fromkeys(w for w in words if len(w) >= 3))
     if not words:
         return []
-    # One fetch covers every candidate pattern: each word's shortest
-    # allowed prefix matches a superset of its longer forms.
+    voc = _search_vocab()
+    # Each word becomes the substrings a row must hold to count for it.
+    resolved = [_resolve_word(w, voc) for w in words]
+    groups = [g for g, _ in resolved if g]
+    if not groups:
+        return []
     clauses, params = [], []
-    for w in words:
-        c, p = _like_clause(w[:_NEAR_PREFIX_MIN] if len(w) > _NEAR_PREFIX_MIN else w)
-        clauses.append(c)
-        params.extend(p)
+    for g in groups:
+        cs = []
+        for pat in g:
+            c, p = _like_clause(pat)
+            cs.append(c)
+            params.extend(p)
+        clauses.append("(" + " AND ".join(cs) + ")")
     pool = _fresh_search_rows(clauses, params, " OR ")
     hays = [((r.get("title") or "") + "\n" + (r.get("summary") or "")).lower()
             for r in pool]
-    hits = []  # per word: set of pool indexes matching its chosen pattern
-    for w in words:
-        for n in range(len(w), min(len(w), _NEAR_PREFIX_MIN) - 1, -1):
-            found = {i for i, h in enumerate(hays) if w[:n] in h}
-            if found:
-                hits.append(found)
-                break
+    hits = []  # per word: set of pool indexes holding all its substrings
+    for g in groups:
+        found = {i for i, h in enumerate(hays) if all(pat in h for pat in g)}
+        if found:
+            hits.append(found)
     if not hits:
         return []
     scored = []
@@ -738,7 +745,191 @@ def _near_headlines(words, limit):
         # i is the pool's SQL recency order, so it breaks score ties.
         scored.append((-len(held), -sum(1.0 / len(s) for s in held), i))
     scored.sort()
-    return [dict(pool[i], match="near") for _, _, i in scored[:limit]]
+    extra = {"match": "near"}
+    if any(fixed for _, fixed in resolved) and all(
+            pat in voc["freq"] for g in groups for pat in g):
+        # SMA-917: "did you mean" — the query the near tier actually ran,
+        # offered only when it is made of whole words.
+        extra["suggest"] = " ".join(" ".join(g) for g, _ in resolved if g)
+    return [dict(pool[i], **extra) for _, _, i in scored[:limit]]
+
+
+# --- Typo tolerance (SMA-917) ----------------------------------------------
+# Prefix retries ('solarvest' -> 'solar') cannot repair a letter missing
+# inside a word ('fctory') or two words typed without a space
+# ('factoryfire', 'factoryvfire'). A word with no fresh hit at all is
+# repaired against the fresh-headline vocabulary: split into two words,
+# or corrected to the closest word by edit distance (<= 1, <= 2 from 8
+# letters; swapping two neighbouring letters counts as one edit). The
+# vocabulary is built only on this fallback path and cached until
+# headlines change; a bigram index keeps each lookup to milliseconds.
+# The exact tier stays plain LIKE.
+
+_VOCAB_TTL = 600  # seconds; also bounds drift of the freshness window
+_vocab_cache = {"key": None, "at": 0.0, "voc": None}
+
+
+def _search_vocab():
+    with _lock:
+        conn = _connect()
+        try:
+            n, top = conn.execute("SELECT COUNT(*), MAX(id) FROM headlines").fetchone()
+        finally:
+            conn.close()
+    key = (DB_PATH, n, top)
+    now = time.monotonic()
+    c = _vocab_cache
+    if c["key"] == key and now - c["at"] < _VOCAB_TTL:
+        return c["voc"]
+    cut_fresh, cut_fallback = _fresh_cutoffs()
+    with _lock:
+        conn = _connect()
+        try:
+            # LOWER() in SQL, as the LIKE tiers do, so a fix found here
+            # matches the same rows there.
+            hays = [r[0] for r in conn.execute(
+                "SELECT LOWER(title) || '\n' || LOWER(COALESCE(summary, ''))"
+                " FROM headlines WHERE " + _FRESH_PREDICATE,
+                (cut_fresh, cut_fallback, cut_fresh))]
+        finally:
+            conn.close()
+    freq = {}
+    for h in hays:
+        for t in set(_WORD_RE.findall(h)):
+            freq[t] = freq.get(t, 0) + 1
+    tokens = list(freq)
+    bigrams = {}
+    for i, t in enumerate(tokens):
+        for b in {t[j:j + 2] for j in range(len(t) - 1)}:
+            bigrams.setdefault(b, []).append(i)
+    voc = {"hays": hays, "blob": "\n".join(hays), "freq": freq,
+           "tokens": tokens, "bigrams": bigrams}
+    c.update(key=key, at=now, voc=voc)
+    return voc
+
+
+_WORD_RE = re.compile(r"[^\W\d_]{3,}")
+
+
+def _resolve_word(w, voc):
+    """Substrings a row must hold to count for word w, and whether they
+    are a typo repair (SMA-917) rather than w itself or its prefix."""
+    blob = voc["blob"]
+    if w in blob:
+        return [w], False
+    prefix = next((w[:n] for n in range(len(w) - 1, _NEAR_PREFIX_MIN - 1, -1)
+                   if w[:n] in blob), None)
+    if not w.isalpha() or len(w) < _NEAR_PREFIX_MIN:
+        return ([prefix] if prefix else []), False
+    # Two words without a space, maybe with one stray key between
+    # ('factoryfire', 'factoryvfire'): split before trusting a prefix.
+    fix = _split_word(w, voc, 4)
+    if fix:
+        return fix, True
+    # A prefix missing only a couple of trailing letters is the user's
+    # word ('solarve' -> 'solar'); prefer it to an edit-distance guess.
+    if prefix and len(prefix) >= len(w) - 2:
+        return [prefix], False
+    # Short words may be a mistyped fragment of a longer word, as typed
+    # mid-word ('fcto' -> 'facto'ry).
+    t = _closest_word(w, voc, prefixes=len(w) <= 5)
+    if t:
+        return [t], True
+    # Riskier splits: a 3-letter part ('carbomb'), or a typo in one part
+    # ('fctoryfire'). They come after the single-word fix, which keeps
+    # 'factroy' from reading as 'fact roy'.
+    fix = _split_word(w, voc, 3) or _split_word(w, voc, 4, fuzzy=True)
+    if fix:
+        return fix, True
+    return ([prefix] if prefix else []), False
+
+
+def _split_word(w, voc, m, fuzzy=False):
+    """w read as two fresh words (parts >= m letters, one stray key
+    allowed between them), the pair that shares the most stories."""
+    freq, hays = voc["freq"], voc["hays"]
+    best = None
+    for gap in (0, 1):
+        # A stray key needs longer parts: 'solar' + 'est' out of
+        # 'solarvest' is noise, not a reading of it.
+        n = max(m, 4) if gap else m
+        for i in range(n, len(w) - n - gap + 1):
+            a, b = w[:i], w[i + gap:]
+            if fuzzy:
+                # One side may hold a typo; the other must be a real word.
+                if a in freq and b not in freq and len(b) >= _NEAR_PREFIX_MIN:
+                    b = _closest_word(b, voc)
+                elif b in freq and a not in freq and len(a) >= _NEAR_PREFIX_MIN:
+                    a = _closest_word(a, voc)
+                else:
+                    continue
+                if not a or not b:
+                    continue
+            elif a not in freq or b not in freq:
+                continue
+            # Both must start a word in the same story: 'vest' inside
+            # 'investment' does not make 'solarvest' = 'solar vest'.
+            ra = re.compile(r"\b" + re.escape(a))
+            rb = re.compile(r"\b" + re.escape(b))
+            both = sum(1 for h in hays if a in h and b in h
+                       and ra.search(h) and rb.search(h))
+            if both and (best is None or both > best[0]):
+                best = (both, [a, b])
+        if best:
+            return best[1]
+    return None
+
+
+def _closest_word(w, voc, prefixes=False):
+    """Most frequent fresh word within edit distance k of w (k = 1, or 2
+    from 8 letters); with prefixes, word starts are candidates too.
+    Ties prefer keeping w's first letter, which typos rarely hit."""
+    k = 2 if len(w) >= 8 else 1
+    tokens, freq = voc["tokens"], voc["freq"]
+    grams = {w[j:j + 2] for j in range(len(w) - 1)}
+    shared = {}
+    for g in grams:
+        for i in voc["bigrams"].get(g, ()):
+            shared[i] = shared.get(i, 0) + 1
+    # Each edit breaks at most three of w's bigrams (a swap: 'ct|tr|ro'
+    # of 'factroy' are all missing from 'factory').
+    need = max(1, len(grams) - 3 * k)
+    found = {}  # candidate -> [(distance, first letter changed), frequency]
+    for i, n in shared.items():
+        if n < need:
+            continue
+        t = tokens[i]
+        cands = (t,) if abs(len(t) - len(w)) <= k else ()
+        if prefixes and len(t) > len(w):
+            cands += (t[:len(w)], t[:len(w) + 1])
+        for c in cands:
+            d = _edit_distance(w, c, k)
+            if d <= k:
+                found.setdefault(c, [(d, c[0] != w[0]), 0])[1] += freq[t]
+                break
+    if not found:
+        return None
+    # Nearest first; among equals, the most common word.
+    return min(found, key=lambda c: (found[c][0], -found[c][1], c))
+
+
+def _edit_distance(a, b, k):
+    """Edit distance counting a swap of two neighbours as one edit
+    ('factroy'), giving up (k + 1) once it must exceed k."""
+    if abs(len(a) - len(b)) > k:
+        return k + 1
+    prev2, prev = None, list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            d = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb))
+            if i > 1 and j > 1 and ca == b[j - 2] and a[i - 2] == cb:
+                d = min(d, prev2[j - 2] + 1)
+            cur.append(d)
+        if min(cur) > k:
+            return k + 1
+        prev2, prev = prev, cur
+    return prev[-1]
 
 
 def get_country_counts():

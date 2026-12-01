@@ -1346,9 +1346,13 @@
       // SMA-893: the server falls back to nearest matches when no headline
       // holds every word; say so instead of passing them off as exact.
       var near = stories[0].story.match === "near";
+      // SMA-917: a typo the server repaired ('fctoryfire') names the fix.
+      var suggest = near && stories[0].story.suggest;
       html += (near
         ? '<li class="search-empty">No exact match for <strong>' +
-          esc((rawQuery || "").trim()) + "</strong> — here are the closest stories.</li>" +
+          esc((rawQuery || "").trim()) + "</strong>" +
+          (suggest ? " — showing stories for <strong>" + esc(suggest) + "</strong>.</li>"
+                   : " — here are the closest stories.</li>") +
           '<li class="search-group">Closest stories</li>'
         : '<li class="search-group">Stories</li>') + stories.map(function (e) {
         var s = e.story, i = searchEntries.indexOf(e);
