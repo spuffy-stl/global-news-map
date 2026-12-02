@@ -31,6 +31,7 @@ class CacheTestBase(unittest.TestCase):
             "TRANSLATION_ENABLED": config.TRANSLATION_ENABLED,
             "TRANSLATION_PROVIDER": config.TRANSLATION_PROVIDER,
             "BUDGET": config.TRANSLATION_MONTHLY_CHAR_BUDGET,
+            "PACING": config.TRANSLATION_DAILY_PACING,
             "PROVIDERS": dict(i18n.PROVIDERS),
             "post": i18n._http.post,
         }
@@ -39,6 +40,7 @@ class CacheTestBase(unittest.TestCase):
         config.TRANSLATION_ENABLED = True
         config.TRANSLATION_PROVIDER = "dev"
         config.TRANSLATION_MONTHLY_CHAR_BUDGET = 2_000_000
+        config.TRANSLATION_DAILY_PACING = False  # SMA-926 tests turn it on
         i18n._backoff_until = 0.0
         i18n._http.post = _no_network
         self.calls = []  # one entry per provider request: list of texts
@@ -56,6 +58,7 @@ class CacheTestBase(unittest.TestCase):
         config.TRANSLATION_ENABLED = self._saved["TRANSLATION_ENABLED"]
         config.TRANSLATION_PROVIDER = self._saved["TRANSLATION_PROVIDER"]
         config.TRANSLATION_MONTHLY_CHAR_BUDGET = self._saved["BUDGET"]
+        config.TRANSLATION_DAILY_PACING = self._saved["PACING"]
         i18n.PROVIDERS.clear()
         i18n.PROVIDERS.update(self._saved["PROVIDERS"])
         i18n._http.post = self._saved["post"]
@@ -66,9 +69,9 @@ class CacheTestBase(unittest.TestCase):
         db.upsert_headline("europe", "western-europe", COUNTRY, title, "",
                            url, source, datetime.now(timezone.utc).isoformat())
 
-    def view(self, lang="en"):
+    def view(self, lang="en", user_agent=None):
         items = db.get_headlines("country", COUNTRY, limit=50)
-        return {it["url"]: it for it in i18n.localize(items, lang)}
+        return {it["url"]: it for it in i18n.localize(items, lang, user_agent)}
 
     def usage(self):
         return db.get_translation_usage(i18n._month())

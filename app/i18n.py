@@ -27,6 +27,7 @@ character ceiling (TRANSLATION_MONTHLY_CHAR_BUDGET) caps spend — once reached,
 uncached headlines are served in the original language until the month
 rolls over.
 """
+import calendar
 import logging
 import re
 import threading
@@ -713,6 +714,60 @@ def _month():
     return datetime.now(timezone.utc).strftime("%Y-%m")
 
 
+def _day():
+    # Same translation_usage table: "YYYY-MM-DD" rows never collide with
+    # the "YYYY-MM" monthly rows /api/status reads.
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+# --- Who is asking (SMA-926) ---------------------------------------------------
+# December's budget went 90% in 2 days to first-time translation of fresh
+# headlines for traffic GA never sees: a steady ~25-30 /country/ hits an
+# hour sweeping all 115 countries in rotation. Search-engine indexers still
+# get translated pages (indexed content unchanged, but paced — see
+# _spend_left); every other bot, and requests with no User-Agent, are
+# served cached translations only and never reach the provider.
+_INDEXER_RE = re.compile(
+    r"(googlebot|google-inspectiontool|bingbot|applebot|duckduckbot)", re.I)
+_BOT_RE = re.compile(
+    r"(bot|crawl|spider|slurp|scrap|preview|headless|phantomjs|lighthouse|"
+    r"python|curl|wget|httpx|aiohttp|go-http|java/|okhttp|libwww|"
+    r"node-fetch|axios|monitor|checker|http-client)", re.I)
+
+
+def client_class(user_agent):
+    """(kind, token): kind is "indexer", "bot" or "human"; token names the
+    matched crawler (for the spend log line), "" for humans."""
+    ua = (user_agent or "").strip()
+    if not ua:
+        return ("bot", "no-ua")
+    m = _INDEXER_RE.search(ua)
+    if m:
+        return ("indexer", m.group(1).lower())
+    m = _BOT_RE.search(ua)
+    if m:
+        return ("bot", m.group(1).lower())
+    return ("human", "")
+
+
+def _spend_left(kind):
+    """Characters this request may still send to the provider: the
+    monthly ceiling, and with pacing on, today's share of what was left
+    at the start of the day (an indexer gets only part of that share)."""
+    month_used = db.get_translation_usage(_month())["chars"]
+    left = config.TRANSLATION_MONTHLY_CHAR_BUDGET - month_used
+    if config.TRANSLATION_DAILY_PACING:
+        now = datetime.now(timezone.utc)
+        days_left = calendar.monthrange(now.year, now.month)[1] - now.day + 1
+        day_used = db.get_translation_usage(_day())["chars"]
+        allowance = (config.TRANSLATION_MONTHLY_CHAR_BUDGET
+                     - (month_used - day_used)) // days_left
+        if kind == "indexer":
+            allowance = int(allowance * config.TRANSLATION_INDEXER_DAILY_SHARE)
+        left = min(left, allowance - day_used)
+    return max(0, left)
+
+
 def usage():
     """Current-month character usage vs the ceiling (for /api/status)."""
     u = db.get_translation_usage(_month())
@@ -736,6 +791,7 @@ def _call_provider(texts, lang):
             out.extend(fn(chunk, lang))
             # Counted for the dev stub too, so the ceiling is testable offline.
             db.add_translation_usage(_month(), sum(len(s) for s in chunk))
+            db.add_translation_usage(_day(), sum(len(s) for s in chunk))
     except Exception as e:
         # Log the failure class only — never the request (keys live in it).
         log.warning("translation provider %s failed: %s",
@@ -745,18 +801,19 @@ def _call_provider(texts, lang):
     return out
 
 
-def _translate_missing(pending, lang):
+def _translate_missing(pending, lang, client=("human", "")):
     """pending: {title_hash: (title, source, story_url, title_norm)} not yet
     cached for lang. Translates what the budget allows, caches it, memoises
-    outlet languages. Returns {title_hash: (translated, source_lang)}."""
+    outlet languages. Returns {title_hash: (translated, source_lang)}.
+    client is client_class() of the request (paces indexers, logs spend)."""
     with _translate_lock:
         # Another request may have filled these while we waited.
         cached = db.get_translations(pending.keys(), lang)
         todo = [(h, *v) for h, v in pending.items() if h not in cached]
         if not todo:
             return cached
-        # Spend ceiling: translate only what still fits this month.
-        left = config.TRANSLATION_MONTHLY_CHAR_BUDGET - db.get_translation_usage(_month())["chars"]
+        # Spend ceiling: translate only what still fits this month / today.
+        left = _spend_left(client[0])
         fit = []
         for row in todo:
             if len(row[1]) > left:
@@ -769,6 +826,11 @@ def _translate_missing(pending, lang):
         todo = fit
         if not todo:
             return cached
+        # SMA-926: which traffic spends (client kind + crawler token only,
+        # never the raw User-Agent or anything identifying the visitor).
+        log.info("translating %d headlines (%d chars) lang=%s client=%s%s",
+                 len(todo), sum(len(row[1]) for row in todo), lang,
+                 client[0], ":" + client[1] if client[1] else "")
         results = _call_provider([row[1] for row in todo], lang)
         if not results:
             return cached
@@ -828,10 +890,12 @@ def _story_key(it):
     return normalize_url(url) if url else None
 
 
-def localize(items, lang):
+def localize(items, lang, user_agent=None):
     """Return items with title_translated / title_lang added where a
     translation into lang exists or can be made. `title` always stays the
-    original. A no-op (same list back) when translation is off."""
+    original. A no-op (same list back) when translation is off.
+    user_agent: the request's User-Agent. Non-indexing bots get cached
+    translations only (SMA-926); None means a trusted caller (human)."""
     if not items or not is_active(lang):
         return items
     try:
@@ -869,8 +933,10 @@ def localize(items, lang):
                 if src_lang == lang and agree >= SOURCE_CONFIDENCE:
                     continue  # memoised: this outlet already writes in lang
                 pending[h] = (it["title"], it.get("source"), _story_key(it), norm)
-            if pending:
-                cached.update(_translate_missing(pending, lang))
+            client = (("human", "") if user_agent is None
+                      else client_class(user_agent))
+            if pending and client[0] != "bot":
+                cached.update(_translate_missing(pending, lang, client))
     except Exception:
         log.exception("headline localization failed; serving originals")
         return items
