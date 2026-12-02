@@ -160,3 +160,15 @@ GOOGLE_TRANSLATE_API_KEY = os.environ.get("GOOGLE_TRANSLATE_API_KEY", "").strip(
 TRANSLATION_MONTHLY_CHAR_BUDGET = int(
     os.environ.get("TRANSLATION_MONTHLY_CHAR_BUDGET", "2000000")
 )
+# SMA-926: crawlers exhausted the December budget in 2 days. Daily pacing
+# caps each UTC day at (budget left at the start of the day) / (days left
+# in the month), so no single day can eat the month. Search-engine
+# indexers (Googlebot etc.) may spend only this share of a day's
+# allowance, leaving the rest for human visitors. Other bots never reach
+# the provider (see i18n.client_class).
+TRANSLATION_DAILY_PACING = os.environ.get("TRANSLATION_DAILY_PACING", "1").strip().lower() in (
+    "1", "true", "yes", "on",
+)
+TRANSLATION_INDEXER_DAILY_SHARE = float(
+    os.environ.get("TRANSLATION_INDEXER_DAILY_SHARE", "0.5")
+)

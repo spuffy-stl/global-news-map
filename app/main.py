@@ -361,6 +361,12 @@ def _request_lang(request):
     return i18n.detect_lang(request.headers, request.cookies)
 
 
+def _ua(request):
+    """SMA-926: the User-Agent, for i18n.localize's bot gating only
+    (None when a route is called directly, i.e. not by a visitor)."""
+    return request.headers.get("user-agent", "") if request else None
+
+
 def _api_lang(lang):
     """Normalised ?lang= for the JSON APIs, or None when translation is
     off / the language is unsupported (the response is then unchanged)."""
@@ -656,7 +662,7 @@ def index(request: Request):
     except Exception:
         items = []
     cards = "\n".join(
-        _panel_card(it, "world", lang) for it in i18n.localize(items, lang)
+        _panel_card(it, "world", lang) for it in i18n.localize(items, lang, _ua(request))
     ) or (
         "<p>No headlines yet — the latest crawl is still running.</p>"
     )
@@ -1079,7 +1085,7 @@ def country_page(slug: str, request: Request):
     lang = _request_lang(request)
     items = db.get_headlines("country", admin, 15)
     cards = "\n".join(
-        _panel_card(it, "country", lang) for it in i18n.localize(items, lang)
+        _panel_card(it, "country", lang) for it in i18n.localize(items, lang, _ua(request))
     ) or (
         f"<p>No fresh headlines for {html.escape(label)} right now — its local feeds have not published recently.</p>"
     )
@@ -1193,7 +1199,7 @@ def region_page(slug: str, request: Request):
     lang = _request_lang(request)
     items = db.get_headlines("region", slug, 15)
     cards = "\n".join(
-        _panel_card(it, "region", lang) for it in i18n.localize(items, lang)
+        _panel_card(it, "region", lang) for it in i18n.localize(items, lang, _ua(request))
     ) or (
         f"<p>No fresh headlines for {html.escape(region_name)} right now — local feeds across the region have not published recently.</p>"
     )
@@ -1331,13 +1337,14 @@ def get_headlines(
     country: str = Query(None),
     limit: int = Query(12, ge=1, le=50),
     lang: str = Query(None),
+    request: Request = None,
 ):
     """Headlines at any taxonomy level. `region` also accepts a continent slug
     (backwards compatibility with pre-SMA-360 clients). SMA-829: ?lang= adds
     title_translated/title_lang (translation on only; `title` stays original)."""
     items = _headlines_for(continent, region, country, limit)
     lang = _api_lang(lang)
-    return i18n.localize(items, lang) if lang else items
+    return i18n.localize(items, lang, _ua(request)) if lang else items
 
 
 def _headlines_for(continent, region, country, limit):
@@ -1355,11 +1362,12 @@ def _headlines_for(continent, region, country, limit):
 
 
 @app.get("/api/top-headlines")
-def get_top_headlines(limit: int = Query(15, ge=1, le=50), lang: str = Query(None)):
+def get_top_headlines(limit: int = Query(15, ge=1, le=50), lang: str = Query(None),
+                      request: Request = None):
     """Most recent headlines across all continents (world view / first-visit hook)."""
     items = db.get_top_headlines(limit)
     lang = _api_lang(lang)
-    return i18n.localize(items, lang) if lang else items
+    return i18n.localize(items, lang, _ua(request)) if lang else items
 
 
 def is_url_like(q: str) -> bool:
@@ -1378,7 +1386,7 @@ def is_url_like(q: str) -> bool:
 
 @app.get("/api/search")
 def search(q: str = Query("", max_length=80), limit: int = Query(8, ge=1, le=20),
-           lang: str = Query(None)):
+           lang: str = Query(None), request: Request = None):
     """SMA-691: headline topic search behind the search box's Stories
     group. Short/blank queries return nothing (place search is
     client-side)."""
@@ -1395,7 +1403,7 @@ def search(q: str = Query("", max_length=80), limit: int = Query(8, ge=1, le=20)
         # SMA-893: near-match fallbacks still count as dead ends.
         db.record_failed_search(q)
     lang = _api_lang(lang)
-    return i18n.localize(results, lang) if lang else results
+    return i18n.localize(results, lang, _ua(request)) if lang else results
 
 
 @app.get("/api/status")
