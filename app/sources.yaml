@@ -28,14 +28,14 @@ continents:
                 url: https://abcnews.go.com/abcnews/topstories
           - name: Canada
             sources:
-              # SMA-910 (2026-11-30): CBC never succeeds from prod (read timeout).
-              # Not an IP block: cbc.ca's edge tarpits any User-Agent containing
-              # "aggregator" (hangs with ours, 200 in ~1s with others, off-VM too),
-              # so a longer timeout/retry cannot help. Its FeedBurner copy
-              # (feeds.feedburner.com/cbc/topstories) is frozen at June 2026.
-              # Kept for when the block lifts; CTV News added as Canada's second feed.
+              # SMA-910 (2026-11-30): CBC never succeeded from prod (read timeout):
+              # cbc.ca's edge tarpits our default User-Agent, so CTV News was added.
+              # SMA-937 (2026-12-03): fixed. Tested from the prod VM, it stalls any
+              # UA with a parenthetical comment ("(... aggregator)", "(+https://...)")
+              # and answers the bare product token in ~0.1s, 3/3.
               - name: CBC
                 url: https://www.cbc.ca/webfeed/rss/rss-topstories
+                user_agent: GlobalNewsMap/1.0
               - name: Global News
                 url: https://globalnews.ca/feed/
               - name: CTV News
@@ -68,8 +68,16 @@ continents:
           - name: El Salvador
             sources:
               # El Faro English removed 2026-10-26: feed frozen, newest entry 2025-05-05.
+              # SMA-937 (2026-12-03): not blocked, just slow -- from the prod VM the
+              # feed answers 200 in 45-52s (3/3), past the 20s default timeout.
               - name: Diario Co Latino
                 url: https://www.diariocolatino.com/feed/
+                timeout: 75
+              # SMA-937: second El Salvador source (San Salvador digital daily).
+              # La Prensa Grafica 403s the prod IP; elsalvador.com's feed is frozen
+              # (March 2026); Diario El Mundo / El Faro feeds are empty.
+              - name: Diario La Página
+                url: https://www.lapagina.com.sv/feed/
           - name: Nicaragua
             sources:
               - name: Confidencial
@@ -304,11 +312,9 @@ continents:
                 url: https://www.novinky.cz/rss
           - name: Poland
             sources:
-              # SMA-910 (2026-11-30): tvn24.pl (CloudFront) 403s the prod IP; no
-              # usable mirror (its FeedBurner is an empty channel). Kept for when
-              # the block lifts; Polsat News added as Poland's second feed.
-              - name: TVN24
-                url: https://tvn24.pl/najnowsze.xml
+              # SMA-937 (2026-12-03): TVN24 (https://tvn24.pl/najnowsze.xml) removed.
+              # tvn24.pl (CloudFront) has 403'd the prod IP on every crawl since
+              # SMA-910, for any client or UA; no usable mirror (empty FeedBurner).
               - name: Rzeczpospolita
                 url: https://www.rp.pl/rss_main
               - name: Polsat News
@@ -391,8 +397,9 @@ continents:
                 url: https://kyivindependent.com/news-archive/rss/
           - name: Belarus
             sources:
-              - name: Nasha Niva
-                url: https://nashaniva.com/?c=rss-all
+              # SMA-937 (2026-12-03): Nasha Niva (https://nashaniva.com/?c=rss-all)
+              # removed. It has never succeeded from the prod IP (403 since SMA-702,
+              # /rss too).
               # SMA-702: prod IP has been getting 403 from nashaniva.com (both editions),
               # so Belarus had no working feed. Zerkalo (TUT.by's successor, the most-read
               # independent Belarusian outlet) and Belsat (Belarusian-language TV) are
@@ -533,11 +540,9 @@ continents:
             sources:
               - name: Sierraloaded
                 url: https://sierraloaded.sl/feed/
-              # SMA-910 (2026-11-30): awokonewspapersl.com (Cloudflare) 403s the
-              # prod IP (and off-VM too, intermittently); no FeedBurner mirror.
-              # Kept for when the block lifts; The Calabash (Freetown daily) added.
-              - name: Awoko
-                url: https://awokonewspapersl.com/feed/
+              # SMA-937 (2026-12-03): Awoko (https://awokonewspapersl.com/feed/)
+              # removed. Since SMA-910 it never succeeded from the prod IP: Cloudflare
+              # serves a JS challenge ("Just a moment...") to any client. No mirror.
               - name: The Calabash
                 url: https://thecalabashnewspaper.com/feed
           - name: Liberia
@@ -638,8 +643,10 @@ continents:
           - name: United Republic of Tanzania
             label: Tanzania
             sources:
+              # SMA-937 (2026-12-03): /rss.xml started 404ing Dec 2; the feed moved
+              # to /mw/rss.xml.
               - name: Mwananchi
-                url: https://www.mwananchi.co.tz/rss.xml
+                url: https://www.mwananchi.co.tz/mw/rss.xml
               - name: Daily News Tanzania
                 url: https://dailynews.co.tz/feed/
               - name: HabariLeo
@@ -673,8 +680,11 @@ continents:
             sources:
               - name: NewZimbabwe
                 url: https://www.newzimbabwe.com/feed/
-              - name: ZimLive
-                url: https://www.zimlive.com/feed/
+              # SMA-937 (2026-12-03): ZimLive (https://www.zimlive.com/feed/) replaced
+              # by NewsDay (Harare daily). zimlive.com's Cloudflare challenges the
+              # prod IP for every client (never succeeded); The Herald 403s too.
+              - name: NewsDay
+                url: https://www.newsday.co.zw/feed/
               - name: Nehanda Radio
                 url: https://nehandaradio.com/feed/
           - name: Mozambique
@@ -707,12 +717,9 @@ continents:
                 url: https://www.namibian.com.na/feed/
           - name: Botswana
             sources:
-              # SMA-906 (2026-11-28): Sunday Standard 403s from the prod VM since
-              # Nov 2, and off-VM too (www and apex, /feed/, /rss and category feeds,
-              # 403 or a dropped connection). No alternate URL found. Kept for when
-              # the block lifts.
-              - name: Sunday Standard
-                url: https://www.sundaystandard.info/feed/
+              # SMA-937 (2026-12-03): Sunday Standard (https://www.sundaystandard.info/feed/)
+              # removed. It has 403'd the prod VM since Nov 2 (Cloudflare JS
+              # challenge, off-VM too) and no alternate URL exists (SMA-906).
               # The Gazette is a weekly; its feed goes quiet between issues.
               - name: The Gazette
                 url: https://www.thegazette.news/feed/
@@ -758,11 +765,9 @@ continents:
             sources:
               - name: Annahar
                 url: https://www.annahar.com/rss
-              # SMA-910 (2026-11-30): nna-leb.gov.lb 403s the prod IP, and its feed
-              # is frozen off-VM too (newest item 2026-09-21); no mirror exists.
-              # Kept for when it recovers; LBCI (national broadcaster) added.
-              - name: NNA
-                url: https://www.nna-leb.gov.lb/en/rss
+              # SMA-937 (2026-12-03): NNA (https://www.nna-leb.gov.lb/en/rss) removed.
+              # Cloudflare challenges the prod IP (never succeeded), and the feed is
+              # frozen off-VM anyway (newest item 2026-09-21; SMA-910).
               - name: LBCI
                 url: https://www.lbcgroup.tv/Rss/latest-news/en
           - name: Syria
@@ -788,19 +793,25 @@ continents:
             sources:
               - name: Okaz
                 url: https://www.okaz.com.sa/rssFeed/0
-              - name: Arab News
-                url: https://www.arabnews.com/rss.xml
+              # SMA-937 (2026-12-03): Arab News (https://www.arabnews.com/rss.xml)
+              # replaced by Saudi Gazette (Jeddah English daily). arabnews.com's
+              # Cloudflare 403s Python clients from the prod IP on every attempt
+              # (curl passes); only a spoofed UA got through, which we won't send.
+              - name: Saudi Gazette
+                url: https://saudigazette.com.sa/rssFeed/0
               - name: Asharq Al-Awsat
                 url: https://english.aawsat.com/feed
           - name: United Arab Emirates
             sources:
               - name: Gulf News
                 url: https://gulfnews.com/feed
-              # SMA-910 (2026-11-30): khaleejtimes.com 403s the prod IP; no usable
-              # mirror (its FeedBurner name now serves a parked-domain page). Kept
-              # for when the block lifts; The National (Abu Dhabi daily) added.
+              # SMA-910 (2026-11-30): khaleejtimes.com 403'd the prod crawler, so The
+              # National was added. SMA-937 (2026-12-03): fixed. Not an IP block:
+              # Cloudflare rejects urllib3's TLS handshake. From the prod VM, curl and
+              # stdlib-TLS Python get 200 (5/5), and requests/urllib3 gets 403 (5/5).
               - name: Khaleej Times
                 url: https://www.khaleejtimes.com/api/v1/collections/uae.rss
+                stdlib_tls: true
               - name: The National
                 url: https://www.thenationalnews.com/arc/outboundfeeds/rss/?outputType=xml
           - name: Qatar
@@ -836,21 +847,13 @@ continents:
                 url: https://www.iraq-businessnews.com/feed
           - name: Iran
             sources:
-              # SMA-891 (2026-11-27): ISNA, Tehran Times, Mehr and IRNA all time out
-              # from the prod VM but return 200 off-VM. All four are served from
-              # Iranian networks (ArvanCloud / Saba Abr, Tehran), en.mehrnews.com
-              # included, so the block follows server location, not the .ir TLD.
-              # Kept for when the block lifts. No usable mirror exists: Mehr's
-              # FeedBurner is frozen in 2018, and Tehran Times/IRNA/ISNA FeedBurner
-              # serve HTML (ArvanCloud block page for Tehran Times).
-              - name: ISNA
-                url: https://www.isna.ir/rss
-              - name: Tehran Times
-                url: https://www.tehrantimes.com/rss
-              - name: Mehr News
-                url: https://en.mehrnews.com/rss
-              - name: IRNA English
-                url: https://en.irna.ir/rss
+              # SMA-937 (2026-12-03): ISNA (https://www.isna.ir/rss), Tehran Times
+              # (https://www.tehrantimes.com/rss), Mehr News (https://en.mehrnews.com/rss)
+              # and IRNA English (https://en.irna.ir/rss) removed. All four are served
+              # from Iranian networks (ArvanCloud / Saba Abr) and have hit TCP connect
+              # timeouts from the prod VM since at least Nov 7 (SMA-701/891), for any
+              # client. They still answer off-VM. No usable mirror exists: Mehr's
+              # FeedBurner is frozen in 2018, and the others serve HTML.
               # SMA-701 (2026-11-07): all three Tehran-based feeds time out
               # from the prod VM, so Iran is back to zero coverage. Iran
               # International is London-based but widely read by Iranians
@@ -870,12 +873,10 @@ continents:
             sources:
               - name: 26 September
                 url: https://en.26sepnews.net/rss
-              # SMA-910 (2026-11-30): almasdaronline.com (Cloudflare) 403s the prod
-              # IP and off-VM too; its FeedBurner and almasdaronline1.com mirrors are
-              # frozen (2021) or 403. Kept for when the block lifts; Yemen Monitor
-              # (independent Yemeni outlet, Arabic) added.
-              - name: Al-Masdar Online
-                url: https://www.almasdaronline.com/rss
+              # SMA-937 (2026-12-03): Al-Masdar Online (https://www.almasdaronline.com/rss)
+              # removed. Cloudflare challenges the prod IP and off-VM too (never
+              # succeeded), and its FeedBurner and almasdaronline1.com mirrors are
+              # frozen (2021) or 403 (SMA-910).
               - name: Yemen Monitor
                 url: https://www.yemenmonitor.com/feed
   - slug: asia-pacific
@@ -910,8 +911,11 @@ continents:
                 url: https://www.yna.co.kr/rss/news.xml
               - name: Korea Herald
                 url: https://www.koreaherald.com/rss/newsAll
+              # SMA-937 (2026-12-03): the old /www/rss/world.xml path sits behind an
+              # edge that 403s the prod IP most crawls. The site now advertises
+              # feed.koreatimes.co.kr (all news), which returns 200 from prod.
               - name: Korea Times
-                url: https://www.koreatimes.co.kr/www/rss/world.xml
+                url: https://feed.koreatimes.co.kr/k/allnews.xml
           - name: Taiwan
             sources:
               - name: Liberty Times
@@ -953,8 +957,11 @@ continents:
             sources:
               - name: Bangkok Post
                 url: https://www.bangkokpost.com/rss/data/topstories.xml
-              - name: Thairath
-                url: https://www.thairath.co.th/rss/news
+              # SMA-937 (2026-12-03): Thairath (https://www.thairath.co.th/rss/news)
+              # replaced by Matichon (major Thai daily, Thai). thairath.co.th's edge
+              # 403s the prod IP on every path, for every client (also SMA-740).
+              - name: Matichon
+                url: https://www.matichon.co.th/feed
               - name: Khaosod English
                 url: https://www.khaosodenglish.com/feed/
           - name: Myanmar
@@ -1020,8 +1027,15 @@ continents:
                 url: https://kathmandupost.com/rss
           - name: Afghanistan
             sources:
-              - name: Khaama Press
-                url: https://www.khaama.com/feed/
+              # SMA-937 (2026-12-03): Khaama Press (https://www.khaama.com/feed/)
+              # replaced. SiteGround serves the prod IP a captcha page (HTTP 202)
+              # instead of the feed on most crawls ("unparseable feed"). Ariana News
+              # (Kabul TV news) and Hasht-e Subh (leading Afghan daily, editorial
+              # staff in exile) both answer 200 from prod.
+              - name: Ariana News
+                url: https://www.ariananews.af/feed/
+              - name: Hasht-e Subh
+                url: https://8am.media/eng/feed/
               - name: Afghanistan International
                 url: https://www.afintl.com/en/feed
       - slug: central-asia

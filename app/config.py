@@ -24,7 +24,15 @@ CONTINENTS = _load_taxonomy()
 # ADMIN name -> {continent, region, country} for quick lookup.
 _COUNTRY_INDEX = {}
 # Feed URL -> {name, url, subscribers: [{continent, region, country, source_name}]}
+# plus any FEED_FETCH_OPTIONS set on the source.
 _FEED_INDEX = {}
+# Per-source keys in sources.yaml that change how the crawler fetches a feed:
+#   user_agent: str   -- replaces the default User-Agent for this feed only
+#   stdlib_tls: true  -- fetch with Python's default SSL context instead of
+#                        urllib3's (some Cloudflare zones block urllib3's TLS
+#                        handshake but accept the stdlib one)
+#   timeout: int      -- read timeout in seconds, for slow-but-working feeds
+FEED_FETCH_OPTIONS = ("user_agent", "stdlib_tls", "timeout")
 
 
 def _build_indexes():
@@ -40,6 +48,12 @@ def _build_indexes():
                 for src in country.get("sources", []) or []:
                     url = src["url"]
                     entry = _FEED_INDEX.setdefault(url, {"name": src["name"], "url": url, "subscribers": []})
+                    # SMA-937: optional per-feed fetch overrides for publishers
+                    # whose edge rejects the crawler's default client (see
+                    # crawler._fetch). Absent keys keep the defaults.
+                    for key in FEED_FETCH_OPTIONS:
+                        if key in src:
+                            entry[key] = src[key]
                     entry["subscribers"].append(
                         {
                             "continent": cont["slug"],

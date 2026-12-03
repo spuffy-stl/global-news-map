@@ -10,11 +10,13 @@
 - Per-feed error handling: one dead feed can never kill a run.
 """
 import logging
+import ssl
 import time
 from datetime import datetime, timezone
 
 import feedparser
 import requests
+from requests.adapters import HTTPAdapter
 
 from . import config, db
 from .textclean import clean_summary, clean_title
@@ -33,15 +35,38 @@ _session.headers.update({
 })
 
 
-def _fetch(url):
+class _StdlibTLSAdapter(HTTPAdapter):
+    """HTTPS with ssl.create_default_context() instead of urllib3's context.
+
+    SMA-937: khaleejtimes.com's Cloudflare zone 403s urllib3's TLS handshake
+    from the prod VM on every attempt, yet returns 200 to curl and to Python's
+    stdlib client with identical headers and IP.
+    """
+
+    def init_poolmanager(self, *args, **kwargs):
+        kwargs["ssl_context"] = ssl.create_default_context()
+        return super().init_poolmanager(*args, **kwargs)
+
+
+_stdlib_tls_session = requests.Session()
+_stdlib_tls_session.headers.update(_session.headers)
+_stdlib_tls_session.mount("https://", _StdlibTLSAdapter())
+
+
+def _fetch(feed):
     # One retry with a short backoff: transient network/proxy failures are
     # common across 234 feeds (observed with a Cloudflare-fronted feed that
     # succeeded on retry), and a single failed attempt leaves a country empty
     # until the next crawl (twice daily).
+    # SMA-937: per-feed overrides from sources.yaml (config.FEED_FETCH_OPTIONS).
+    url = feed["url"]
+    session = _stdlib_tls_session if feed.get("stdlib_tls") else _session
+    headers = {"User-Agent": feed["user_agent"]} if feed.get("user_agent") else None
+    timeout = feed.get("timeout") or config.REQUEST_TIMEOUT
     last_exc = None
     for attempt in (1, 2):
         try:
-            resp = _session.get(url, timeout=config.REQUEST_TIMEOUT)
+            resp = session.get(url, headers=headers, timeout=timeout)
             resp.raise_for_status()
             return resp.content
         except Exception as exc:
@@ -66,7 +91,7 @@ def crawl_feed(feed):
     usable fetch, else a short string. Never raises. (SMA-692: the error
     used to be swallowed, leaving feed health invisible.)"""
     try:
-        raw = _fetch(feed["url"])
+        raw = _fetch(feed)
     except Exception as exc:
         log.warning("feed fetch failed: %s (%s): %s", feed["name"], feed["url"], exc)
         return [], "fetch: {}".format(str(exc)[:120])
