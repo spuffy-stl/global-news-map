@@ -32,11 +32,19 @@ try:
     from app.config import USER_AGENT as UA
 except Exception:
     UA = "GlobalNewsMap/1.0 (world news map aggregator)"
+from app.config import FEED_FETCH_OPTIONS
+from app.crawler import _stdlib_tls_session
 
 
-def check(url):
+def check(feed):
+    # SMA-937: honour the per-feed fetch overrides the crawler applies
+    # (user_agent / stdlib_tls / timeout), or those feeds would fail here
+    # while working in production.
+    url = feed["url"]
+    get = _stdlib_tls_session.get if feed.get("stdlib_tls") else requests.get
     try:
-        r = requests.get(url, headers={"User-Agent": UA}, timeout=TIMEOUT)
+        r = get(url, headers={"User-Agent": feed.get("user_agent") or UA},
+                timeout=feed.get("timeout") or TIMEOUT)
         r.raise_for_status()
     except Exception as e:
         return ("http_error", str(e)[:100])
@@ -75,13 +83,14 @@ def main():
         for region in cont.get("regions", []):
             for country in region.get("countries", []):
                 for src in country.get("sources", []) or []:
-                    e = feeds.setdefault(src["url"], {"name": src["name"], "countries": []})
+                    e = feeds.setdefault(src["url"], {"name": src["name"], "url": src["url"], "countries": []})
+                    e.update({k: src[k] for k in FEED_FETCH_OPTIONS if k in src})
                     e["countries"].append(country["name"])
     urls = list(feeds)
     print(f"checking {len(urls)} unique feeds...\n")
     results = {}
     with ThreadPoolExecutor(max_workers=WORKERS) as ex:
-        for url, res in zip(urls, ex.map(check, urls)):
+        for url, res in zip(urls, ex.map(check, (feeds[u] for u in urls))):
             results[url] = res
     ok = sum(1 for s, _ in results.values() if s == "ok")
     for url in urls:

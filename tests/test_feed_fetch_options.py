@@ -1,0 +1,68 @@
+"""SMA-937: per-feed fetch overrides in sources.yaml (user_agent,
+stdlib_tls, timeout) reach the crawler's request, and feeds without them
+keep the default session, User-Agent and timeout.
+
+Offline: the sessions' get() is patched; no network.
+
+Run: python -m unittest discover -s tests -t .
+"""
+import ssl
+import unittest
+from unittest import mock
+
+from app import config, crawler
+
+
+class _Resp:
+    content = b"<rss/>"
+
+    def raise_for_status(self):
+        pass
+
+
+class FeedFetchOptionsTest(unittest.TestCase):
+    def _fetch(self, feed):
+        with mock.patch.object(crawler._session, "get", return_value=_Resp()) as default, \
+                mock.patch.object(crawler._stdlib_tls_session, "get", return_value=_Resp()) as stdlib:
+            crawler._fetch(feed)
+        return default, stdlib
+
+    def test_defaults(self):
+        default, stdlib = self._fetch({"name": "X", "url": "https://example.com/rss"})
+        stdlib.assert_not_called()
+        default.assert_called_once_with(
+            "https://example.com/rss", headers=None, timeout=config.REQUEST_TIMEOUT)
+
+    def test_user_agent_and_timeout_override(self):
+        default, _ = self._fetch({"name": "X", "url": "https://example.com/rss",
+                                  "user_agent": "GlobalNewsMap/1.0", "timeout": 75})
+        default.assert_called_once_with(
+            "https://example.com/rss", headers={"User-Agent": "GlobalNewsMap/1.0"}, timeout=75)
+
+    def test_stdlib_tls_uses_stdlib_session(self):
+        default, stdlib = self._fetch({"name": "X", "url": "https://example.com/rss",
+                                       "stdlib_tls": True})
+        default.assert_not_called()
+        stdlib.assert_called_once()
+
+    def test_stdlib_session_keeps_crawler_headers_and_stdlib_context(self):
+        s = crawler._stdlib_tls_session
+        self.assertEqual(s.headers["User-Agent"], config.USER_AGENT)
+        self.assertEqual(s.headers["Referer"], crawler._session.headers["Referer"])
+        adapter = s.get_adapter("https://example.com/")
+        self.assertIsInstance(adapter, crawler._StdlibTLSAdapter)
+        ctx = adapter.poolmanager.connection_pool_kw["ssl_context"]
+        self.assertIsInstance(ctx, ssl.SSLContext)
+
+    def test_sources_yaml_options_reach_feed_index(self):
+        feeds = {f["name"]: f for f in config.iter_feeds()}
+        self.assertEqual(feeds["CBC"]["user_agent"], "GlobalNewsMap/1.0")
+        self.assertTrue(feeds["Khaleej Times"]["stdlib_tls"])
+        self.assertEqual(feeds["Diario Co Latino"]["timeout"], 75)
+        # Options never leak onto feeds that don't set them.
+        self.assertNotIn("user_agent", feeds["Global News"])
+        self.assertNotIn("stdlib_tls", feeds["Gulf News"])
+
+
+if __name__ == "__main__":
+    unittest.main()
