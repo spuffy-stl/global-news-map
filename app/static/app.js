@@ -278,6 +278,116 @@
     selectCountry(admin, true);
   });
 
+  // SMA-927: lightweight country follow. Country deep links engage at
+  // ~90% while the homepage sits at ~12-23% (SMA-892), and the passive
+  // return badge has never been clicked (SMA-851) — visitors bond with a
+  // country, not the site. A Follow button on country views stores the
+  // country in localStorage (no account, no email, no backend state); the
+  // world view then shows a "You follow" strip with each followed country's
+  // stories new since the previous visit (same lastVisitTs/isNewStory as
+  // the NEW dots and the return badge). No follows (or cleared storage) =
+  // the strip stays hidden and the homepage is unchanged.
+  var followBtn = document.getElementById("followBtn");
+  var followStrip = document.getElementById("followStrip");
+  var FOLLOW_KEY = "gnm_follows";
+  var FOLLOW_MAX = 12;
+  var FOLLOW_COUNT_LIMIT = 50; // /api/headlines max; a full page shows as "50+"
+  var followCounts = {};       // admin -> new-story count (this page load)
+  var followCountsStarted = {};
+  var followStripShownFired = false;
+  function getFollows() {
+    try {
+      var v = JSON.parse(window.localStorage.getItem(FOLLOW_KEY) || "[]");
+      return Array.isArray(v) ? v.filter(function (x) { return typeof x === "string" && x; }) : [];
+    } catch (e) { return []; }
+  }
+  function setFollows(list) {
+    try { window.localStorage.setItem(FOLLOW_KEY, JSON.stringify(list)); return true; } catch (e) { return false; }
+  }
+  function paintFollowBtn() {
+    if (!followBtn) return;
+    var admin = active.country;
+    if (!admin) { followBtn.classList.add("hidden"); return; }
+    var on = getFollows().indexOf(admin) !== -1;
+    followBtn.textContent = on ? tr("following", "★ Following") : tr("follow", "☆ Follow");
+    followBtn.setAttribute("aria-pressed", on ? "true" : "false");
+    followBtn.title = on
+      ? tr("unfollow_title", "Stop following {country}", { country: admin })
+      : tr("follow_title", "Follow {country} — see its new stories on your next visit", { country: admin });
+    followBtn.classList.toggle("on", on);
+    followBtn.classList.remove("hidden");
+  }
+  if (followBtn) followBtn.addEventListener("click", function () {
+    var admin = active.country;
+    if (!admin) return;
+    var list = getFollows();
+    var i = list.indexOf(admin);
+    var following = i === -1;
+    if (following) list.unshift(admin);
+    else list.splice(i, 1);
+    if (!setFollows(list.slice(0, FOLLOW_MAX))) return; // storage unavailable — nothing to promise
+    var f = findCountry(admin);
+    trackEvent(following ? "follow_country" : "unfollow_country", {
+      country: admin, continent: f ? f.continent.slug : ""
+    });
+    paintFollowBtn();
+  });
+  function followCountHTML(n) {
+    if (n == null) return "";
+    if (n === 0) return '<span class="ts-count">' + esc(tr("follow_up_to_date", "up to date")) + "</span>";
+    var label = n >= FOLLOW_COUNT_LIMIT ? FOLLOW_COUNT_LIMIT + "+" : String(n);
+    return '<span class="ts-count fs-new">' + esc(tr("follow_new", "{n} new", { n: label })) + "</span>";
+  }
+  function renderFollowStrip() {
+    if (!followStrip) return;
+    var follows = getFollows();
+    if (!follows.length) {
+      followStrip.classList.add("hidden");
+      followStrip.innerHTML = "";
+      return;
+    }
+    var links = follows.map(function (admin) {
+      var f = continents.length ? findCountry(admin) : null;
+      var label = f ? (f.country.label || admin) : admin;
+      return '<li><a href="/country/' + esc(countrySlug(admin)) + '" data-country="' + esc(admin) + '"' +
+        (admin === active.country ? ' class="active"' : "") + ">" +
+        esc(label) + followCountHTML(followCounts[admin]) + "</a></li>";
+    }).join("");
+    followStrip.innerHTML = '<span id="followLabel" class="ts-label">' +
+      esc(tr("you_follow", "⭐ You follow")) + "</span><ul>" + links + "</ul>";
+    followStrip.classList.remove("hidden");
+    if (!followStripShownFired) {
+      followStripShownFired = true;
+      trackEvent("follow_strip_shown", { count: follows.length });
+    }
+    follows.forEach(function (admin) {
+      if (followCountsStarted[admin]) return;
+      followCountsStarted[admin] = true;
+      // No &lang=: counting needs no translation spend (SMA-926).
+      fetch("/api/headlines?country=" + encodeURIComponent(admin) + "&limit=" + FOLLOW_COUNT_LIMIT)
+        .then(function (r) { return r.ok ? r.json() : []; })
+        .then(function (items) {
+          followCounts[admin] = (items || []).filter(isNewStory).length;
+          renderFollowStrip();
+        })
+        .catch(function () { /* leave the row count-less; the link still works */ });
+    });
+  }
+  // Same in-place switch as the trending strip; modified clicks (or a map
+  // that isn't ready yet) fall through to the real /country/<slug> link.
+  if (followStrip) followStrip.addEventListener("click", function (e) {
+    var a = e.target && e.target.closest ? e.target.closest("a[data-country]") : null;
+    if (!a || !followStrip.contains(a)) return;
+    var admin = a.getAttribute("data-country");
+    var fsParams = { country: admin };
+    if (followCounts[admin] != null) fsParams.new_count = followCounts[admin];
+    trackEvent("follow_strip_click", fsParams);
+    if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (!continents.length || !mapZoom || !findCountry(admin)) return;
+    e.preventDefault();
+    selectCountry(admin, true);
+  });
+
   var continents = [];
   var active = { continent: null, region: null, country: null }; // slugs / ADMIN
   var panelLevel = "world"; // SMA-566: level of the stories currently rendered
@@ -837,6 +947,13 @@
         tsLinks[i].classList.toggle("active", tsLinks[i].getAttribute("data-country") === active.country);
       }
     }
+    if (followStrip) {
+      var fsLinks = followStrip.querySelectorAll("a[data-country]");
+      for (var j = 0; j < fsLinks.length; j++) {
+        fsLinks[j].classList.toggle("active", fsLinks[j].getAttribute("data-country") === active.country);
+      }
+    }
+    paintFollowBtn(); // SMA-927
     drawNav();
   }
 
@@ -983,6 +1100,7 @@
     panelTitle.textContent = tr("top_now", "Top stories right now");
     panelMeta.textContent = "";
     setLoadingHint();
+    renderFollowStrip(); // SMA-927: no-op (stays hidden) without follows
     fetch("/api/top-headlines?limit=15" + LANG_QS)
       .then(function (r) { return r.json(); })
       .then(function (items) {
@@ -1579,6 +1697,9 @@
     buildSearchIndex();
     drawMap();
     drawNav();
+    // SMA-927: a homepage strip painted before the hierarchy arrived used
+    // raw admin names; repaint with display labels (counts are cached).
+    if (followStrip && !followStrip.classList.contains("hidden")) renderFollowStrip();
     // SMA-399 deep link: a /country/<slug> load boots straight into that
     // country's view (map zoom + story panel). The server injects
     // window.GNM_INITIAL_COUNTRY for those loads; the pathname fallback

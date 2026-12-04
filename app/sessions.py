@@ -56,6 +56,8 @@ EVENTS = frozenset({
     "reset_zoom",
     "trending_click",  # SMA-835: homepage trending-countries strip
     "world_list_cta_click",  # SMA-849: end of the homepage world list
+    "follow_country", "unfollow_country",  # SMA-927: country follow
+    "follow_strip_shown", "follow_strip_click",  # SMA-927: homepage follow strip
 })
 
 # Allowed prop keys -> max string length. Anything else is dropped.
@@ -182,6 +184,8 @@ STAGES = [
     ("select_country", ("select_country",)),
     ("trending_click", ("trending_click",)),
     ("world_list_cta_click", ("world_list_cta_click",)),
+    ("follow_country", ("follow_country",)),  # SMA-927
+    ("follow_strip_click", ("follow_strip_click",)),  # SMA-927
     ("search_any", ("search_country", "search_story", "search_no_results")),
     ("stories_shown", ("stories_shown",)),
     ("click_story", ("click_story",)),

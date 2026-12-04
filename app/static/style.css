@@ -273,6 +273,23 @@ body {
 .trending-strip li a.active { background: var(--accent); border-color: var(--accent); color: #06121f; }
 .trending-strip .ts-count { font-size: 11.5px; font-weight: 700; color: var(--faint); }
 .trending-strip li a.active .ts-count { color: #06121f; }
+/* SMA-927: "You follow" strip — reuses the trending-strip layout (same
+   classes), amber accent so it reads as the visitor's own list. */
+.follow-strip.hidden { display: none; }
+.follow-strip li a { color: #fde68a; background: rgba(251, 191, 36, 0.08); border-color: rgba(251, 191, 36, 0.3); }
+.follow-strip li a:hover,
+.follow-strip li a:focus-visible { background: rgba(251, 191, 36, 0.18); color: #fef3c7; }
+.follow-strip li a.active { background: #fbbf24; border-color: #fbbf24; color: #1f1400; }
+.follow-strip .ts-count.fs-new { color: #34d399; }
+.follow-strip li a.active .ts-count { color: #1f1400; }
+#followBtn.hidden { display: none; }
+.btn.follow {
+  background: rgba(251, 191, 36, 0.1); color: #fde68a;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  padding: 7px 12px; border-radius: 999px; font-size: 13px; box-shadow: none;
+}
+.btn.follow:hover { background: rgba(251, 191, 36, 0.2); box-shadow: none; }
+.btn.follow.on { background: #fbbf24; color: #1f1400; border-color: #fbbf24; }
 
 /* Breadcrumb + chips ------------------------------------------------------ */
 .chips { padding: 14px 6px 22px 16px; }

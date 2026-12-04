@@ -1,0 +1,23 @@
+SMA-927 recovery summary (orchestrator follow-through, SMA-884 pattern):
+The Claude Code session (PID 10323) wrote the complete feature in ~2 min
+then exited before committing (0-byte stdout log). The orchestrator reviewed
+the diff, ran the suite (46/46 green), verified the flow end-to-end in a
+headless browser against a local uvicorn (dev provider, seeded temp DB), and
+completed commit/push/PR/merge/deploy/live-verify itself.
+
+What changed: Follow button on country views (localStorage gnm_follows, max
+12), "You follow" strip on the homepage with per-country new-story counts
+(reuses lastVisitTs/isNewStory; count fetch carries no &lang=, SMA-926 safe),
+strip rows click through in place, GA events follow_country /
+unfollow_country / follow_strip_shown / follow_strip_click registered in
+app/sessions.py + analytics/ga_report.py + analytics/sessions_report.py.
+No account, no email, no push, no spend; return badge and hook untouched.
+
+Browser verification (Playwright, headless shell): strip hidden with no
+follows; Follow toggles to "★ Following" and stores ["Cambodia"]; homepage
+strip shows "Cambodia 2 new" (2 fresh seeded stories); strip click lands on
+/country/cambodia; unfollow restores "☆ Follow" and hides the strip.
+Session log recorded follow_country, follow_strip_shown (count 1),
+follow_strip_click (new_count 2), unfollow_country. No JS errors from the
+app itself (only the known egress-proxy tunnel failures for external
+analytics hosts in headless Chromium).

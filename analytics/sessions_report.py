@@ -29,6 +29,8 @@ STAGES = [
     "select_country",
     "trending_click",
     "world_list_cta_click",
+    "follow_country",  # SMA-927
+    "follow_strip_click",  # SMA-927
     "search_any",
     "stories_shown",
     "click_story",
