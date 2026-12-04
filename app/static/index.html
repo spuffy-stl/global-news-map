@@ -39,6 +39,9 @@
 </header>
 <main class="layout">
   <section class="map-col">
+    <!-- SMA-927: "countries you follow" strip. Rendered by JS on the world
+         view only when localStorage holds follows; otherwise stays hidden. -->
+    <nav id="followStrip" class="trending-strip follow-strip hidden" aria-labelledby="followLabel"></nav>
     <!-- SMA-561: first-visit landing hook — one-line value prop + one obvious
          first interaction for cold visitors. Shown only on the world view for
          first-time visitors (JS unhides it); hidden for everyone else. -->
@@ -64,6 +67,8 @@
     <div class="panel-head">
       <h2 id="panelTitle">Top stories</h2>
       <div class="panel-actions">
+        <!-- SMA-927: country follow (localStorage only); JS shows it on country views. -->
+        <button id="followBtn" class="btn follow hidden" type="button" aria-pressed="false">☆ Follow</button>
         <button id="panelClose" class="btn ghost" type="button" aria-label="Clear selection">✕</button>
       </div>
     </div>

@@ -35,6 +35,8 @@ EVENTS = ["select_region", "click_story",
           "search_country", "reset_zoom",  # SMA-579: topbar search + map reset usage
           "search_focus", "search_no_results",  # SMA-599: search funnel denominator + failed queries
           "search_story",  # SMA-691: story picks from headline search (vs search_country place picks)
+          "follow_country", "unfollow_country",  # SMA-927: country-follow uptake
+          "follow_strip_shown", "follow_strip_click",  # SMA-927: homepage follow-strip funnel
           ]  # SMA-489: full drill-down funnel per view level
 
 
