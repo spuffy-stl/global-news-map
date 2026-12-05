@@ -107,7 +107,8 @@ CREATE TABLE IF NOT EXISTS headline_translations (
 CREATE TABLE IF NOT EXISTS source_languages (
     source TEXT PRIMARY KEY,
     lang TEXT NOT NULL,
-    agree INTEGER NOT NULL DEFAULT 1
+    agree INTEGER NOT NULL DEFAULT 1,
+    seeded INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS translation_usage (
     month TEXT PRIMARY KEY,
@@ -1109,7 +1110,9 @@ def get_source_languages(sources):
 
 def record_source_languages(detections):
     """detections: [(source, detected_lang)]. A run of agreeing detections
-    builds confidence; a disagreeing one resets it."""
+    builds confidence; a disagreeing one resets it — seeded rows included
+    (SMA-950: the reset also clears `seeded`, so a wrong seed is corrected
+    by runtime detection and the next startup's seeding leaves it alone)."""
     detections = [(s, l) for s, l in detections if s and l]
     if not detections:
         return
@@ -1123,10 +1126,53 @@ def record_source_languages(detections):
                        ON CONFLICT(source) DO UPDATE SET
                            agree = CASE WHEN source_languages.lang = excluded.lang
                                         THEN source_languages.agree + 1 ELSE 1 END,
+                           seeded = CASE WHEN source_languages.lang = excluded.lang
+                                         THEN source_languages.seeded ELSE 0 END,
                            lang = excluded.lang""",
                     (source, lang),
                 )
             conn.commit()
+        finally:
+            conn.close()
+
+
+def seed_source_languages(seeds, confidence):
+    """SMA-950: seeds is {source: lang} from sources.yaml. Writes each seed
+    at `confidence` agreements (marked seeded) so the memoised-outlet skip
+    applies before any detection. Idempotent, and runtime learning wins:
+      - no row, or a seeded row          -> the seed (agree never inflated
+                                            past max(agree, confidence))
+      - learned row, same lang           -> agree raised to confidence
+      - learned row, different lang      -> untouched (runtime evidence,
+                                            including a corrected seed)
+    Seeded rows whose source no longer declares a lang are dropped, so
+    removing a wrong `lang:` is never sticky. Returns rows written."""
+    seeds = {s: l for s, l in seeds.items() if s and l}
+    with _lock:
+        conn = _connect()
+        try:
+            n = 0
+            for source, lang in seeds.items():
+                n += conn.execute(
+                    """INSERT INTO source_languages (source, lang, agree, seeded)
+                       VALUES (?, ?, ?, 1)
+                       ON CONFLICT(source) DO UPDATE SET
+                           agree = CASE WHEN source_languages.lang = excluded.lang
+                                        THEN MAX(source_languages.agree, excluded.agree)
+                                        ELSE excluded.agree END,
+                           lang = excluded.lang,
+                           seeded = 1
+                       WHERE source_languages.seeded = 1
+                          OR source_languages.lang = excluded.lang""",
+                    (source, lang, confidence),
+                ).rowcount
+            stale = [r["source"] for r in conn.execute(
+                "SELECT source FROM source_languages WHERE seeded = 1")
+                if r["source"] not in seeds]
+            conn.executemany("DELETE FROM source_languages WHERE source = ?",
+                             [(s,) for s in stale])
+            conn.commit()
+            return n
         finally:
             conn.close()
 
@@ -1198,6 +1244,11 @@ def _migrate_translations(conn):
         "CREATE INDEX IF NOT EXISTS idx_translations_url "
         "ON headline_translations(story_url, lang)"
     )
+    # SMA-950: seeded outlet languages (see seed_source_languages).
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(source_languages)")}
+    if "seeded" not in cols:
+        conn.execute("ALTER TABLE source_languages"
+                     " ADD COLUMN seeded INTEGER NOT NULL DEFAULT 0")
     missing = {
         r["title_hash"] for r in conn.execute(
             "SELECT DISTINCT title_hash FROM headline_translations"

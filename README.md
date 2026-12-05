@@ -49,6 +49,11 @@ continents:
   ~230 validated local feeds as of 2026-09-13).
 - **Country `name`** must match the `ADMIN` property in the vendored Natural
   Earth GeoJSON; `label` gives a shorter display name.
+- **Source `lang`** (optional, SMA-950) — the outlet's publishing language,
+  one of the 12 reader languages in `app/i18n.py`. Seeded into the outlet
+  language memo at startup, so readers of that language never pay to
+  translate the outlet. Set it only when the live headlines confirm it; a
+  disagreeing runtime detection still overrides a wrong seed.
 - **Validation** — every URL is checked before it ships:
   `python scripts/validate_feeds.py` fetches each unique feed, requires
   HTTP 200 + a parseable RSS/Atom feed with ≥ 3 usable entries, and reports
