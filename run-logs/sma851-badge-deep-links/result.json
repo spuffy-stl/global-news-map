@@ -1,0 +1,192 @@
+{
+ "1_deeplink_return_load": {
+  "path": "/country/poland",
+  "title": "Poland",
+  "cards": 8,
+  "newCards": 4,
+  "badgeVisible": true,
+  "badgeText": "See 4 new stories ↓",
+  "badgeTitle": "4 new since your last visit — show them",
+  "hookVisible": false,
+  "trendingLinks": 0,
+  "followStripVisible": false,
+  "stampAgeMin": 0,
+  "returnFiredMarker": "set",
+  "events": [
+   "select_country {\"country\":\"Poland\"}",
+   "stories_shown {\"level\":\"country\",\"count\":8}",
+   "return_visit {\"hours_away\":26,\"new_count\":15}"
+  ]
+ },
+ "1b_after_badge_click": {
+  "path": "/country/poland",
+  "title": "Poland",
+  "cards": 8,
+  "newCards": 4,
+  "badgeVisible": false,
+  "badgeText": "See 4 new stories ↓",
+  "badgeTitle": "4 new since your last visit — show them",
+  "hookVisible": false,
+  "trendingLinks": 0,
+  "followStripVisible": false,
+  "stampAgeMin": 0,
+  "returnFiredMarker": "set",
+  "events": [
+   "select_country {\"country\":\"Poland\"}",
+   "stories_shown {\"level\":\"country\",\"count\":8}",
+   "return_visit {\"hours_away\":26,\"new_count\":15}",
+   "return_badge_click"
+  ],
+  "flashing": 4
+ },
+ "2_same_tab_world_load": {
+  "path": "/",
+  "title": "Top stories right now",
+  "cards": 15,
+  "newCards": 0,
+  "badgeVisible": false,
+  "badgeText": "",
+  "badgeTitle": null,
+  "hookVisible": false,
+  "trendingLinks": 8,
+  "followStripVisible": false,
+  "stampAgeMin": 0,
+  "returnFiredMarker": "set",
+  "events": [
+   "stories_shown {\"level\":\"world\",\"count\":15}"
+  ]
+ },
+ "3_same_tab_country_reload": {
+  "path": "/country/poland",
+  "title": "Poland",
+  "cards": 8,
+  "newCards": 0,
+  "badgeVisible": false,
+  "badgeText": "",
+  "badgeTitle": null,
+  "hookVisible": false,
+  "trendingLinks": 0,
+  "followStripVisible": false,
+  "stampAgeMin": 0,
+  "returnFiredMarker": "set",
+  "events": [
+   "select_country {\"country\":\"Poland\"}",
+   "stories_shown {\"level\":\"country\",\"count\":8}"
+  ]
+ },
+ "4_same_tab_stale_stamp_reload": {
+  "path": "/country/poland",
+  "title": "Poland",
+  "cards": 8,
+  "newCards": 3,
+  "badgeVisible": false,
+  "badgeText": "",
+  "badgeTitle": null,
+  "hookVisible": false,
+  "trendingLinks": 0,
+  "followStripVisible": false,
+  "stampAgeMin": 0,
+  "returnFiredMarker": "set",
+  "events": [
+   "select_country {\"country\":\"Poland\"}",
+   "stories_shown {\"level\":\"country\",\"count\":8}"
+  ]
+ },
+ "5_world_return": {
+  "path": "/",
+  "title": "Top stories right now",
+  "cards": 15,
+  "newCards": 15,
+  "badgeVisible": true,
+  "badgeText": "See 15 new stories ↓",
+  "badgeTitle": "15 new since your last visit — show them",
+  "hookVisible": false,
+  "trendingLinks": 8,
+  "followStripVisible": true,
+  "stampAgeMin": 0,
+  "returnFiredMarker": "set",
+  "events": [
+   "follow_strip_shown {\"count\":1}",
+   "return_visit {\"hours_away\":26,\"new_count\":15}",
+   "stories_shown {\"level\":\"world\",\"count\":15}"
+  ]
+ },
+ "5b_world_after_click": {
+  "path": "/",
+  "title": "Top stories right now",
+  "cards": 15,
+  "newCards": 15,
+  "badgeVisible": false,
+  "badgeText": "See 15 new stories ↓",
+  "badgeTitle": "15 new since your last visit — show them",
+  "hookVisible": false,
+  "trendingLinks": 8,
+  "followStripVisible": true,
+  "stampAgeMin": 0,
+  "returnFiredMarker": "set",
+  "events": [
+   "follow_strip_shown {\"count\":1}",
+   "return_visit {\"hours_away\":26,\"new_count\":15}",
+   "stories_shown {\"level\":\"world\",\"count\":15}",
+   "return_badge_click"
+  ],
+  "flashing": 15
+ },
+ "6_cold_world": {
+  "path": "/",
+  "title": "Top stories right now",
+  "cards": 15,
+  "newCards": 0,
+  "badgeVisible": false,
+  "badgeText": "",
+  "badgeTitle": null,
+  "hookVisible": true,
+  "trendingLinks": 8,
+  "followStripVisible": false,
+  "stampAgeMin": 0,
+  "returnFiredMarker": null,
+  "events": [
+   "hook_shown",
+   "stories_shown {\"level\":\"world\",\"count\":15}"
+  ]
+ },
+ "7_deeplink_recent_stamp": {
+  "path": "/country/poland",
+  "title": "Poland",
+  "cards": 8,
+  "newCards": 0,
+  "badgeVisible": false,
+  "badgeText": "",
+  "badgeTitle": null,
+  "hookVisible": false,
+  "trendingLinks": 0,
+  "followStripVisible": false,
+  "stampAgeMin": 0,
+  "returnFiredMarker": null,
+  "events": [
+   "select_country {\"country\":\"Poland\"}",
+   "stories_shown {\"level\":\"country\",\"count\":8}"
+  ]
+ },
+ "8_trending_click": {
+  "path": "/country/poland",
+  "title": "Poland",
+  "cards": 8,
+  "newCards": 0,
+  "badgeVisible": false,
+  "badgeText": "",
+  "badgeTitle": null,
+  "hookVisible": false,
+  "trendingLinks": 8,
+  "followStripVisible": false,
+  "stampAgeMin": 0,
+  "returnFiredMarker": null,
+  "events": [
+   "hook_shown",
+   "stories_shown {\"level\":\"world\",\"count\":15}",
+   "trending_click {\"country\":\"Poland\",\"value\":\"1\"}",
+   "select_country {\"country\":\"Poland\"}",
+   "stories_shown {\"level\":\"country\",\"count\":8}"
+  ]
+ }
+}

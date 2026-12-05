@@ -90,25 +90,53 @@
   // still consumed their stamp (verified headless 2026-10-21: homepage
   // re-visit fires {hours_away, new_count}; /country/france with a 30h-old
   // stamp fired nothing and the stamp was overwritten).
-  function fireReturnVisit(items, showBadge) {
-    if (!lastVisitTs || returnVisitFired) return;
+  // SMA-851: a return already fired in this tab within the last 30 minutes.
+  // Session 7d79db14 (Dec 4) fired return_visit three times in 44s across
+  // three full page loads (/, /country/cambodia, /), each with the same
+  // hours_away — the localStorage stamp written by the previous load was
+  // not what the next load read. A per-tab sessionStorage marker (client
+  // only, never sent) makes it one return_visit per return regardless.
+  var RETURN_GAP_MS = 30 * 60 * 1000;
+  function returnFiredThisTab() {
+    try {
+      var t = parseInt(window.sessionStorage.getItem("gnm_return_fired") || "0", 10) || 0;
+      return Date.now() - t < RETURN_GAP_MS;
+    } catch (e) { return false; }
+  }
+  // True when this page load counts as a return (same gates as the event).
+  function isReturnLoad() {
     // SMA-779: stampVisit() runs on every page load, so a second full load
     // inside the same session (reload, second tab) sees a minutes-old stamp
     // and would fire return_visit for what GA still counts as the same,
     // new-user session — the return_visit=3 vs 0-returning-users mismatch.
     // Require a 30-minute gap (GA's session timeout) before a stamp counts
     // as a return, so return_visit aligns with GA's newVsReturning dimension.
-    if (Date.now() - lastVisitTs < 30 * 60 * 1000) return;
+    return !!lastVisitTs && !returnVisitFired &&
+      Date.now() - lastVisitTs >= RETURN_GAP_MS && !returnFiredThisTab();
+  }
+  // SMA-851: the badge is phrased as an action (it scrolls to the new
+  // stories) rather than a status line — it used to read as dismiss chrome.
+  function showFreshBadge(n) {
+    if (!(n > 0)) return;
+    freshBadge.textContent = tr("fresh_badge", "See {n} new stories ↓", { n: n });
+    var hint = tr("fresh_badge_hint", "{n} new since your last visit — show them", { n: n });
+    freshBadge.title = hint;
+    freshBadge.setAttribute("aria-label", hint);
+    freshBadge.classList.remove("hidden");
+  }
+  function fireReturnVisit(items, showBadge) {
+    if (!isReturnLoad()) return;
     returnVisitFired = true;
+    try { window.sessionStorage.setItem("gnm_return_fired", String(Date.now())); } catch (e) {}
     var n = items ? items.filter(isNewStory).length : 0;
     trackEvent("return_visit", {
       hours_away: Math.round((Date.now() - lastVisitTs) / 3600000),
       new_count: n
     });
-    if (showBadge && n > 0) {
-      freshBadge.textContent = n + " new since your last visit";
-      freshBadge.classList.remove("hidden");
-    }
+    // SMA-851: stamp as soon as the return is counted, on every path (the
+    // boot-time stamp below only runs once the map geometry has loaded).
+    stampVisit();
+    if (showBadge) showFreshBadge(n);
   }
   function updateFreshBadge(items) {
     try {
@@ -132,6 +160,10 @@
         newCards[i].classList.add("flash-new");
         (function (el) { setTimeout(function () { el.classList.remove("flash-new"); }, 2600); })(newCards[i]);
       }
+    } else {
+      // SMA-851: the visitor moved to a view with no NEW cards before
+      // clicking — land on the top of the current list instead of nothing.
+      storiesEl.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   });
 
@@ -1047,6 +1079,13 @@
     }
     storiesEl.innerHTML = html;
     trackEvent("stories_shown", { level: level, count: items.length });
+    // SMA-851: a returning visitor's deep-link landing gets the badge too,
+    // counting the NEW stories in this country/region list (the ones the
+    // click scrolls to). Consumed by the first render after boot only.
+    if (deepLinkBadgePending) {
+      deepLinkBadgePending = false;
+      showFreshBadge(storiesEl.querySelectorAll("article.story.is-new").length);
+    }
     // SMA-689: the panel used to scrollIntoView on EVERY render at mobile
     // widths — including the boot world render, which scrolled the welcome
     // hook and the map off-screen before the visitor saw either. Scroll
@@ -1123,6 +1162,7 @@
   // consumed by renderStories() to decide on the mobile panel scroll.
   // SMA-898: boot routing sets it to "deeplink" for country/region landings.
   var pendingPanelScroll = false;
+  var deepLinkBadgePending = false; // SMA-851: set by boot routing on a deep-link return
   function noteSelectionScroll() {
     pendingPanelScroll = navBooted && !restoringPop;
   }
@@ -1737,13 +1777,18 @@
     // for that country's stories had to find them by scrolling. Deep-link
     // boot renders now get the same mobile panel scroll as a post-boot
     // selection. The world boot render (/) stays unscrolled (SMA-689).
+    // SMA-851: decided now, before the return_visit fetch below sets
+    // returnVisitFired, so the deep-link render knows to show the badge.
+    var deepLinkReturn = (initialCountry || initialRegion) && isReturnLoad();
     if (initialCountry && findCountry(initialCountry)) {
+      deepLinkBadgePending = deepLinkReturn;
       selectCountry(initialCountry, true);
       pendingPanelScroll = "deeplink";
     }
     else if (initialRegion && findRegion(initialRegion[0], initialRegion[1])) {
       // SMA-688: selectRegion() now sets /region/<slug> itself (adopting
       // this deep-link entry via replaceState), so no restore call needed.
+      deepLinkBadgePending = deepLinkReturn;
       selectRegion(initialRegion[0], initialRegion[1], true);
       pendingPanelScroll = "deeplink";
     }
@@ -1771,8 +1816,9 @@
     }
     // SMA-657: deep-link landings never load world headlines, so
     // updateFreshBadge() never runs for them — fire return_visit here from a
-    // lightweight top-headlines fetch (event only; the badge stays a
-    // world-view affordance). lastVisitTs is the session copy, so this must
+    // lightweight top-headlines fetch (event only; SMA-851: the deep-link
+    // badge is shown by renderStories() from the country/region list's own
+    // NEW cards, via deepLinkBadgePending). lastVisitTs is the session copy, so this must
     // run regardless of the stampVisit() below overwriting the stored value.
     if ((initialCountry || initialRegion) && lastVisitTs > 0 && !returnVisitFired) {
       fetch("/api/top-headlines?limit=15")
