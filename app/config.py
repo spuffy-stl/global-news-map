@@ -33,9 +33,16 @@ _FEED_INDEX = {}
 #                        handshake but accept the stdlib one)
 #   timeout: int      -- read timeout in seconds, for slow-but-working feeds
 FEED_FETCH_OPTIONS = ("user_agent", "stdlib_tls", "timeout")
+# SMA-950: optional per-source `lang:` (an i18n.LANGUAGES code) — the
+# outlet's publishing language, seeded into db.source_languages at startup
+# so same-language readers skip the translation provider from day one.
+# Source name -> lang; a name is seeded only when every source sharing it
+# declares the same lang (headlines are keyed by source name, not URL).
+SOURCE_LANGS = {}
 
 
 def _build_indexes():
+    langs = {}  # source name -> set of declared langs (None = undeclared)
     for cont in CONTINENTS:
         for region in cont.get("regions", []):
             for country in region.get("countries", []):
@@ -46,6 +53,7 @@ def _build_indexes():
                     "country": name,
                 }
                 for src in country.get("sources", []) or []:
+                    langs.setdefault(src["name"], set()).add(src.get("lang"))
                     url = src["url"]
                     entry = _FEED_INDEX.setdefault(url, {"name": src["name"], "url": url, "subscribers": []})
                     # SMA-937: optional per-feed fetch overrides for publishers
@@ -62,6 +70,9 @@ def _build_indexes():
                             "source_name": src["name"],
                         }
                     )
+    for name, declared in langs.items():
+        if len(declared) == 1 and None not in declared:
+            SOURCE_LANGS[name] = declared.pop()
 
 
 _build_indexes()

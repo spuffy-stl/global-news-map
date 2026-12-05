@@ -8,6 +8,11 @@
 # - The crawler fetches each unique feed URL once per run and attributes items
 #   to every subscribed country.
 # - Validate with: python scripts/validate_feeds.py
+# - Optional `lang:` (SMA-950): the outlet's publishing language, one of the
+#   reader languages in app/i18n.py LANGUAGES. Seeded at startup so readers of
+#   that language never pay to "translate" the outlet. Set it only when the
+#   live headlines confirm it (a feed's <language> tag alone is often wrong);
+#   leave it out for other languages and mixed-language feeds.
 continents:
   - slug: north-america
     name: North America
@@ -22,10 +27,13 @@ continents:
             sources:
               - name: New York Times
                 url: https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml
+                lang: en
               - name: NPR
                 url: https://feeds.npr.org/1001/rss.xml
+                lang: en
               - name: ABC News
                 url: https://abcnews.go.com/abcnews/topstories
+                lang: en
           - name: Canada
             sources:
               # SMA-910 (2026-11-30): CBC never succeeded from prod (read timeout):
@@ -35,11 +43,14 @@ continents:
               # and answers the bare product token in ~0.1s, 3/3.
               - name: CBC
                 url: https://www.cbc.ca/webfeed/rss/rss-topstories
+                lang: en
                 user_agent: GlobalNewsMap/1.0
               - name: Global News
                 url: https://globalnews.ca/feed/
+                lang: en
               - name: CTV News
                 url: https://www.ctvnews.ca/arc/outboundfeeds/rss/?outputType=xml
+                lang: en
           - name: Greenland
             sources:
               - name: KNR
@@ -51,20 +62,26 @@ continents:
             sources:
               - name: El Universal
                 url: https://www.eluniversal.com.mx/arc/outboundfeeds/rss/?outputType=xml
+                lang: es
               - name: El Financiero
                 url: https://www.elfinanciero.com.mx/rss
+                lang: es
           - name: Guatemala
             sources:
               - name: Prensa Libre
                 url: https://www.prensalibre.com/feed/
+                lang: es
           - name: Honduras
             sources:
               - name: La Prensa
                 url: https://www.laprensa.hn/rss/portada.xml
+                lang: es
               - name: El Heraldo
                 url: https://www.elheraldo.hn/rss/portada.xml
+                lang: es
               - name: Criterio.hn
                 url: https://criterio.hn/feed/
+                lang: es
           - name: El Salvador
             sources:
               # El Faro English removed 2026-10-26: feed frozen, newest entry 2025-05-05.
@@ -72,22 +89,27 @@ continents:
               # feed answers 200 in 45-52s (3/3), past the 20s default timeout.
               - name: Diario Co Latino
                 url: https://www.diariocolatino.com/feed/
+                lang: es
                 timeout: 75
               # SMA-937: second El Salvador source (San Salvador digital daily).
               # La Prensa Grafica 403s the prod IP; elsalvador.com's feed is frozen
               # (March 2026); Diario El Mundo / El Faro feeds are empty.
               - name: Diario La Página
                 url: https://www.lapagina.com.sv/feed/
+                lang: es
           - name: Nicaragua
             sources:
               - name: Confidencial
                 url: https://confidencial.digital/feed/
+                lang: es
           - name: Costa Rica
             sources:
               - name: La Nación
                 url: https://www.nacion.com/arc/outboundfeeds/rss/?outputType=xml
+                lang: es
               - name: El Financiero
                 url: https://www.elfinancierocr.com/rss
+                lang: es
           - name: Panama
             sources:
               # SMA-888: prensa.com 403s the prod IP since 2026-11-16 (and blocks even
@@ -96,8 +118,10 @@ continents:
               # advertised on its homepage) and Panamá América are on different hosts.
               - name: TVN Panamá
                 url: https://www.tvn-2.com/rss/
+                lang: es
               - name: Panamá América
                 url: https://www.panamaamerica.com.pa/rss.xml
+                lang: es
       - slug: caribbean
         name: Caribbean
         countries:
@@ -105,8 +129,10 @@ continents:
             sources:
               - name: 14ymedio
                 url: https://www.14ymedio.com/rss/
+                lang: es
               - name: Havana Times
                 url: https://havanatimes.org/feed/
+                lang: en
           - name: Haiti
             sources:
               - name: Le Nouvelliste
@@ -115,16 +141,20 @@ continents:
             sources:
               - name: Diario Libre
                 url: https://www.diariolibre.com/rss/portada.xml
+                lang: es
               - name: Dominican Today
                 url: https://dominicantoday.com/feed/
+                lang: en
           - name: Jamaica
             sources:
               - name: Jamaica Gleaner
                 url: https://jamaica-gleaner.com/feed/news.xml
+                lang: en
           - name: Puerto Rico
             sources:
               - name: El Nuevo Dia
                 url: https://www.elnuevodia.com/arc/outboundfeeds/rss/?outputType=xml
+                lang: es
   - slug: south-america
     name: Latin America
     lat: -20
@@ -137,59 +167,77 @@ continents:
             sources:
               - name: Folha de S.Paulo
                 url: https://feeds.folha.uol.com.br/emcimadahora/rss091.xml
+                lang: pt
               - name: G1
                 url: https://g1.globo.com/rss/g1/
+                lang: pt
           - name: Argentina
             sources:
               - name: Clarín
                 url: https://www.clarin.com/rss/lo-ultimo/
+                lang: es
               - name: La Nación
                 url: https://www.lanacion.com.ar/arc/outboundfeeds/rss/?outputType=xml
+                lang: es
           - name: Chile
             sources:
               - name: La Tercera
                 url: https://latercera.com/rss
+                lang: es
               - name: BioBioChile
                 # SMA-883: the FeedBurner feed froze 2026-11-11; same feed from the publisher's own site.
                 url: https://www.biobiochile.cl/static/feed-rss
+                lang: es
           - name: Peru
             sources:
               - name: El Comercio
                 url: https://elcomercio.pe/arcio/rss/
+                lang: es
               - name: RPP
                 url: https://rpp.pe/rss
+                lang: es
           - name: Colombia
             sources:
               - name: El Tiempo
                 url: https://www.eltiempo.com/rss/colombia.xml
+                lang: es
               - name: La Silla Vacía
                 url: https://www.lasillavacia.com/feed/
+                lang: es
           - name: Venezuela
             sources:
               - name: El Nacional
                 url: https://www.elnacional.com/feed/
+                lang: es
           - name: Ecuador
             sources:
               - name: El Universo
                 url: https://www.eluniverso.com/arc/outboundfeeds/rss/?outputType=xml
+                lang: es
               - name: El Comercio
                 url: https://www.elcomercio.com/feed/
+                lang: es
           - name: Bolivia
             sources:
               - name: El Deber
                 url: https://eldeber.com.bo/feed
+                lang: es
               - name: Opinión
                 url: https://www.opinion.com.bo/rss/
+                lang: es
           - name: Paraguay
             sources:
               - name: ABC Color
                 url: https://www.abc.com.py/arc/outboundfeeds/rss/?outputType=xml
+                lang: es
               - name: La Nación
                 url: https://www.lanacion.com.py/arc/outboundfeeds/rss/?outputType=xml
+                lang: es
           - name: Uruguay
             sources:
               - name: El País
                 url: https://www.elpais.com.uy/rss
+                lang: es
   - slug: europe
     name: Europe
     lat: 50
@@ -202,26 +250,34 @@ continents:
             sources:
               - name: BBC News
                 url: https://feeds.bbci.co.uk/news/rss.xml
+                lang: en
               - name: The Guardian UK
                 url: https://www.theguardian.com/uk/rss
+                lang: en
           - name: Ireland
             sources:
               - name: The Irish Times
                 url: https://www.irishtimes.com/arc/outboundfeeds/feed-irish-news/?outputType=xml
+                lang: en
               - name: TheJournal.ie
                 url: https://www.thejournal.ie/feed/
+                lang: en
           - name: France
             sources:
               - name: Le Monde
                 url: https://www.lemonde.fr/rss/une.xml
+                lang: fr
               - name: Le Figaro
                 url: https://www.lefigaro.fr/rss/figaro_actualites.xml
+                lang: fr
           - name: Germany
             sources:
               - name: Tagesschau
                 url: https://www.tagesschau.de/xml/rss2
+                lang: de
               - name: DER SPIEGEL
                 url: https://www.spiegel.de/schlagzeilen/index.rss
+                lang: de
           - name: Netherlands
             sources:
               - name: NOS
@@ -234,36 +290,47 @@ continents:
                 url: https://www.vrt.be/vrtnws/nl.rss.articles.xml
               - name: RTBF Info
                 url: https://rss.rtbf.be/article/rss/highlight_rtbf_info.xml
+                lang: fr
           - name: Spain
             sources:
               - name: El País
                 url: https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/portada
+                lang: es
               - name: El Mundo
                 url: https://e00-elmundo.uecdn.es/elmundo/rss/portada.xml
+                lang: es
           - name: Portugal
             sources:
               - name: Público
                 url: https://feeds.feedburner.com/PublicoRSS
+                lang: pt
               - name: RTP Notícias
                 url: https://www.rtp.pt/noticias/rss
+                lang: pt
           - name: Italy
             sources:
               - name: Corriere della Sera
                 url: https://www.corriere.it/feed-hp/homepage.xml
+                lang: it
               - name: La Repubblica
                 url: https://www.repubblica.it/rss/homepage/rss2.0.xml
+                lang: it
           - name: Switzerland
             sources:
               - name: NZZ
                 url: https://www.nzz.ch/startseite.rss
+                lang: de
               - name: SRF News
                 url: https://www.srf.ch/news/bnf/rss/1646
+                lang: de
           - name: Austria
             sources:
               - name: ORF
                 url: https://rss.orf.at/news.xml
+                lang: de
               - name: Der Standard
                 url: https://www.derstandard.at/rss
+                lang: de
       - slug: nordics
         name: Nordics
         countries:
@@ -285,6 +352,7 @@ continents:
                 url: https://www.dr.dk/nyheder/service/feeds/allenyheder
               - name: The Copenhagen Post
                 url: https://cphpost.dk/feed/
+                lang: en
           - name: Finland
             sources:
               - name: Yle Uutiset
@@ -293,6 +361,7 @@ continents:
                 url: https://www.hs.fi/rss/tuoreimmat.xml
               - name: Finland Today
                 url: https://finlandtoday.fi/feed
+                lang: en
           - name: Iceland
             sources:
               - name: RÚV
@@ -301,6 +370,7 @@ continents:
                 url: https://www.mbl.is/feeds/fp/
               - name: Reykjavík Grapevine
                 url: https://grapevine.is/feed/
+                lang: en
       - slug: central-europe
         name: Central Europe
         countries:
@@ -343,6 +413,7 @@ continents:
                 url: https://www.protothema.gr/rss/
               - name: Keep Talking Greece
                 url: https://www.keeptalkinggreece.com/feed/
+                lang: en
           - name: Serbia
             sources:
               - name: N1
@@ -357,6 +428,7 @@ continents:
                 url: https://www.jutarnji.hr/feed
               - name: Total Croatia News
                 url: https://www.total-croatia-news.com/feed
+                lang: en
           - name: Bosnia and Herzegovina
             sources:
               - name: Klix.ba
@@ -386,6 +458,7 @@ continents:
                 url: https://www.philenews.com/feed/
               - name: Cyprus Mail
                 url: https://cyprus-mail.com/feed/
+                lang: en
       - slug: eastern-europe-caucasus
         name: Eastern Europe & Caucasus
         countries:
@@ -395,6 +468,7 @@ continents:
                 url: https://www.pravda.com.ua/rss/
               - name: Kyiv Independent
                 url: https://kyivindependent.com/news-archive/rss/
+                lang: en
           - name: Belarus
             sources:
               # SMA-937 (2026-12-03): Nasha Niva (https://nashaniva.com/?c=rss-all)
@@ -406,6 +480,7 @@ continents:
               # exile-based but written for Belarusian readers; each is on a different host.
               - name: Zerkalo
                 url: https://news.zerkalo.io/rss/news.rss
+                lang: ru
               - name: Belsat
                 url: https://belsat.eu/rss
           - name: Moldova
@@ -414,24 +489,32 @@ continents:
                 url: https://unimedia.info/rss/news.xml
               - name: NewsMaker
                 url: https://newsmaker.md/feed/
+                lang: ru
               - name: IPN English
                 url: https://ipn.md/en/feed/
+                lang: en
           - name: Russia
             sources:
               - name: Meduza
                 url: https://meduza.io/rss/all
+                lang: ru
               - name: Kommersant
                 url: https://www.kommersant.ru/rss/news.xml
+                lang: ru
           - name: Turkey
             sources:
               - name: Hürriyet
                 url: https://www.hurriyet.com.tr/rss/anasayfa
+                lang: tr
               - name: Sözcü
                 url: https://www.sozcu.com.tr/rss/tum-haberler.xml
+                lang: tr
               - name: Bianet English
                 url: https://bianet.org/rss/english
+                lang: en
               - name: Anadolu Agency English
                 url: https://www.aa.com.tr/en/rss/default?cat=guncel
+                lang: en
           - name: Georgia
             sources:
               - name: Netgazeti
@@ -441,6 +524,7 @@ continents:
                 url: https://publika.ge/feed/
               - name: OC Media
                 url: https://oc-media.org/feed/
+                lang: en
           - name: Armenia
             sources:
               - name: News.am
@@ -453,6 +537,7 @@ continents:
               # SMA-702: report.az 403s the prod IP and was Azerbaijan's only feed.
               - name: AzerNews
                 url: https://www.azernews.az/feed.php
+                lang: en
               # All in-country media are government-aligned; independent Meydan TV feed is stale.
   - slug: africa
     name: Africa
@@ -466,32 +551,42 @@ continents:
             sources:
               - name: Al-Masry Al-Youm
                 url: https://www.almasryalyoum.com/rss/rssfeeds
+                lang: ar
               - name: Egyptian Streets
                 url: https://egyptianstreets.com/feed/
+                lang: en
           - name: Morocco
             sources:
               - name: Hespress
                 url: https://www.hespress.com/feed
+                lang: ar
               - name: TelQuel
                 url: https://telquel.ma/feed
+                lang: fr
           - name: Algeria
             sources:
               - name: Echorouk
                 url: https://www.echoroukonline.com/feed
+                lang: ar
               - name: TSA Algérie
                 url: https://www.tsa-algerie.com/feed/
+                lang: fr
               - name: Algérie360
                 url: https://www.algerie360.com/feed/
+                lang: fr
           - name: Tunisia
             sources:
               - name: Mosaïque FM
                 url: https://www.mosaiquefm.net/ar/rss
+                lang: ar
               - name: Mosaïque FM (FR)
                 url: https://www.mosaiquefm.net/fr/rss
+                lang: fr
           - name: Libya
             sources:
               - name: Libya Herald
                 url: https://libyaherald.com/feed
+                lang: en
       - slug: west-africa
         name: West Africa
         countries:
@@ -499,70 +594,90 @@ continents:
             sources:
               - name: Punch
                 url: https://rss.punchng.com/v1/category/latest_news
+                lang: en
               - name: Premium Times
                 url: https://www.premiumtimesng.com/feed
+                lang: en
           - name: Niger
             sources:
               - name: Tam Tam Info
                 url: https://tamtaminfo.com/feed/
+                lang: fr
           - name: Mali
             sources:
               - name: Journal du Mali
                 url: https://journaldumali.com/feed/
+                lang: fr
               - name: Malijet
                 url: https://malijet.com/rss
+                lang: fr
           - name: Burkina Faso
             sources:
               - name: leFaso.net
                 url: https://lefaso.net/spip.php?page=backend
+                lang: fr
               - name: Burkina24
                 url: https://burkina24.com/feed/
+                lang: fr
           - name: Senegal
             sources:
               - name: Seneweb
                 url: https://www.seneweb.com/feed
+                lang: fr
               - name: APS
                 # SMA-907: aps.sn/feed/ (and /rss, which redirects to it) 403s the prod IP
                 # since Nov 19 and off-VM too (Cloudflare challenge on that path only);
                 # the publisher's main news-wire category feed is served fine.
                 url: https://aps.sn/category/actualites/feed/
+                lang: fr
           - name: Guinea
             sources:
               - name: Guineenews
                 url: https://guineenews.org/feed/
+                lang: fr
               - name: AfricaGuinee
                 url: https://www.africaguinee.com/feed/
+                lang: fr
           - name: Guinea-Bissau
             sources:
               - name: O Democrata
                 url: https://www.odemocratagb.com/?feed=rss2
+                lang: pt
           - name: Sierra Leone
             sources:
               - name: Sierraloaded
                 url: https://sierraloaded.sl/feed/
+                lang: en
               # SMA-937 (2026-12-03): Awoko (https://awokonewspapersl.com/feed/)
               # removed. Since SMA-910 it never succeeded from the prod IP: Cloudflare
               # serves a JS challenge ("Just a moment...") to any client. No mirror.
               - name: The Calabash
                 url: https://thecalabashnewspaper.com/feed
+                lang: en
           - name: Liberia
             sources:
               - name: FrontPageAfrica
                 url: https://frontpageafricaonline.com/feed/
+                lang: en
           - name: Ivory Coast
             sources:
               - name: L'Infodrome
                 url: https://www.linfodrome.com/rss
+                lang: fr
               - name: AIP
                 url: https://www.aip.ci/feed/
+                lang: fr
               - name: Afrik Soir
                 url: https://www.afriksoir.net/feed/
+                lang: fr
           - name: Ghana
             sources:
               - name: MyJoyOnline
                 url: https://www.myjoyonline.com/feed/
+                lang: en
               - name: 3News
                 url: https://3news.com/feed.xml
+                lang: en
       - slug: central-africa
         name: Central Africa
         countries:
@@ -570,36 +685,46 @@ continents:
             sources:
               - name: Alwihda Info
                 url: https://www.alwihdainfo.com/rss/
+                lang: fr
               - name: Tchadinfos
                 url: https://tchadinfos.com/feed/
+                lang: fr
           - name: Cameroon
             sources:
               - name: Actu Cameroun
                 url: https://actucameroun.com/feed/
+                lang: fr
               - name: Journal du Cameroun
                 url: https://fr.journalducameroun.com/feed/
+                lang: fr
           - name: Central African Republic
             sources:
               - name: Radio Ndeke Luka
                 url: https://www.radiondekeluka.org/feed
+                lang: fr
           - name: Gabon
             sources:
               - name: Gabon Review
                 url: https://www.gabonreview.com/feed/
+                lang: fr
               - name: Gabonactu
                 url: https://gabonactu.com/feed/
+                lang: fr
           - name: Democratic Republic of the Congo
             label: DR Congo
             sources:
               - name: Radio Okapi
                 url: https://www.radiookapi.net/feed
+                lang: fr
               - name: Actualité.cd
                 url: https://actualite.cd/feed/
+                lang: fr
           - name: Republic of the Congo
             label: Congo
             sources:
               - name: Journal de Brazza
                 url: https://www.journaldebrazza.com/feed/
+                lang: fr
       - slug: east-africa
         name: East Africa
         countries:
@@ -607,14 +732,18 @@ continents:
             sources:
               - name: Dabanga Arabic
                 url: https://www.dabangasudan.org/ar/feed
+                lang: ar
               - name: Radio Dabanga
                 url: https://www.dabangasudan.org/en/feed
+                lang: en
           - name: South Sudan
             sources:
               - name: Radio Tamazuj
                 url: https://www.radiotamazuj.org/en/feed
+                lang: en
               - name: Eye Radio
                 url: https://eyeradio.org/feed/
+                lang: en
           - name: Ethiopia
             sources:
               # SMA-883: The Reporter (English and Amharic editions) has published
@@ -622,24 +751,31 @@ continents:
               # replaced by Fana (FBC), Ethiopia's largest broadcaster.
               - name: Fana (FBC)
                 url: https://www.fanamc.com/english/feed/
+                lang: en
               - name: Addis Fortune
                 url: https://addisfortune.news/feed
+                lang: en
           - name: Somalia
             sources:
               - name: Hiiraan Online
                 url: https://hiiraan.com/news.xml
+                lang: en
           - name: Kenya
             sources:
               - name: The Standard
                 url: https://www.standardmedia.co.ke/rss/headlines.php
+                lang: en
               - name: Capital News
                 url: https://capitalfm.africa/news/feed/
+                lang: en
               - name: People Daily
                 url: https://peopledaily.digital/feed/
+                lang: en
           - name: Uganda
             sources:
               - name: The Observer
                 url: https://observer.ug/feed/
+                lang: en
           - name: United Republic of Tanzania
             label: Tanzania
             sources:
@@ -649,12 +785,14 @@ continents:
                 url: https://www.mwananchi.co.tz/mw/rss.xml
               - name: Daily News Tanzania
                 url: https://dailynews.co.tz/feed/
+                lang: en
               - name: HabariLeo
                 url: https://habarileo.co.tz/feed/
           - name: Rwanda
             sources:
               - name: The New Times
                 url: https://www.newtimes.co.rw/rssFeed/14
+                lang: en
       - slug: southern-africa
         name: Southern Africa
         countries:
@@ -662,59 +800,75 @@ continents:
             sources:
               - name: O País
                 url: https://www.opais.ao/feed/
+                lang: pt
               - name: Correio Kianda
                 url: https://correiokianda.info/feed/
+                lang: pt
           - name: Zambia
             sources:
               - name: News Diggers
                 url: https://diggers.news/feed/
+                lang: en
               # SMA-907: Times of Zambia (times.co.zm/feed/) has served a SeedProd
               # "We're Making Improvements!" maintenance page for every URL since
               # ~Nov 17 (newest post Nov 16), hence "unparseable feed". Not a parser
               # problem; replaced until the site is back.
               - name: Zambia Monitor
                 url: https://www.zambiamonitor.com/feed/
+                lang: en
               - name: Lusaka Times
                 url: http://feeds.feedburner.com/lusakatimes/hyJU
+                lang: en
           - name: Zimbabwe
             sources:
               - name: NewZimbabwe
                 url: https://www.newzimbabwe.com/feed/
+                lang: en
               # SMA-937 (2026-12-03): ZimLive (https://www.zimlive.com/feed/) replaced
               # by NewsDay (Harare daily). zimlive.com's Cloudflare challenges the
               # prod IP for every client (never succeeded); The Herald 403s too.
               - name: NewsDay
                 url: https://www.newsday.co.zw/feed/
+                lang: en
               - name: Nehanda Radio
                 url: https://nehandaradio.com/feed/
+                lang: en
           - name: Mozambique
             sources:
               - name: O País
                 url: https://opais.co.mz/feed/
+                lang: pt
               - name: Carta de Moçambique
                 url: https://cartamz.com/feed/
+                lang: pt
           - name: Madagascar
             sources:
               - name: Midi Madagasikara
                 url: https://midi-madagasikara.mg/feed/
+                lang: fr
               - name: 2424.mg
                 url: https://www.2424.mg/feed/
+                lang: fr
           - name: South Africa
             sources:
               - name: Daily Maverick
                 url: https://www.dailymaverick.co.za/dmrss/
+                lang: en
               - name: IOL
                 url: https://www.iol.co.za/rss
+                lang: en
               # SMA-907: SABC News (www.sabcnews.com/sabcnews/feed/) has timed out
               # from prod since Nov 20 (ConnectTimeout); no alternate host found
               # (sabc.co.za's corporate feed is stale, newest Nov 16). Replaced with
               # eNCA, another national TV news broadcaster. Re-add SABC once it answers.
               - name: eNCA
                 url: https://www.enca.com/rss.xml
+                lang: en
           - name: Namibia
             sources:
               - name: The Namibian
                 url: https://www.namibian.com.na/feed/
+                lang: en
           - name: Botswana
             sources:
               # SMA-937 (2026-12-03): Sunday Standard (https://www.sundaystandard.info/feed/)
@@ -723,17 +877,21 @@ continents:
               # The Gazette is a weekly; its feed goes quiet between issues.
               - name: The Gazette
                 url: https://www.thegazette.news/feed/
+                lang: en
               # SMA-906: daily-updating local sources. Botswana Daily News has no
               # RSS, and Mmegi's /rssFeed/<section> feeds carry only ~1 item/week.
               - name: Weekend Post
                 url: https://weekendpost.co.bw/feed/
+                lang: en
               - name: Botswana Youth Magazine
                 url: https://www.botswanayouth.com/feed/
+                lang: en
           - name: eSwatini
             label: Eswatini
             sources:
               - name: Times of Eswatini
                 url: https://times.co.sz/feed/
+                lang: en
   - slug: middle-east
     name: Middle East
     lat: 25
@@ -748,44 +906,57 @@ continents:
                 url: https://www.ynet.co.il/Integration/StoryRss2.xml
               - name: Jerusalem Post
                 url: https://www.jpost.com/rss/rssfeedsfrontpage.aspx
+                lang: en
               - name: Times of Israel
                 # SMA-702: www.timesofisrael.com 403s the prod IP; same feed via the publisher's FeedBurner.
                 url: https://feeds.feedburner.com/TheTimesOfIsrael
+                lang: en
               - name: Arutz Sheva
                 url: https://www.israelnationalnews.com/Rss.aspx?act=.1
+                lang: en
           - name: Palestine
             sources:
               - name: Al-Quds
                 url: https://alquds.com/ar/feed
+                lang: ar
               - name: PNN
                 url: https://english.pnn.ps/feed
+                lang: en
               - name: Wattan
                 url: https://www.wattan.net/rss
+                lang: ar
           - name: Lebanon
             sources:
               - name: Annahar
                 url: https://www.annahar.com/rss
+                lang: ar
               # SMA-937 (2026-12-03): NNA (https://www.nna-leb.gov.lb/en/rss) removed.
               # Cloudflare challenges the prod IP (never succeeded), and the feed is
               # frozen off-VM anyway (newest item 2026-09-21; SMA-910).
               - name: LBCI
                 url: https://www.lbcgroup.tv/Rss/latest-news/en
+                lang: en
           - name: Syria
             sources:
               - name: SANA
                 url: https://sana.sy/feed/
+                lang: ar
               - name: Syria Direct
                 url: https://syriadirect.org/feed/
+                lang: en
               - name: Enab Baladi
                 url: https://english.enabbaladi.net/feed/
+                lang: en
           - name: Jordan
             sources:
               - name: Roya News
                 # SMA-907: royanews.tv/rss 403s the prod IP since Nov 24 (off-VM: 403 or a
                 # dropped connection); the same Arabic feed via the publisher's en. host.
                 url: https://en.royanews.tv/rss
+                lang: ar
               - name: Jordan News
                 url: https://www.jordannews.jo/rss
+                lang: en
       - slug: gulf-states
         name: Gulf States
         countries:
@@ -793,47 +964,59 @@ continents:
             sources:
               - name: Okaz
                 url: https://www.okaz.com.sa/rssFeed/0
+                lang: ar
               # SMA-937 (2026-12-03): Arab News (https://www.arabnews.com/rss.xml)
               # replaced by Saudi Gazette (Jeddah English daily). arabnews.com's
               # Cloudflare 403s Python clients from the prod IP on every attempt
               # (curl passes); only a spoofed UA got through, which we won't send.
               - name: Saudi Gazette
                 url: https://saudigazette.com.sa/rssFeed/0
+                lang: en
               - name: Asharq Al-Awsat
                 url: https://english.aawsat.com/feed
+                lang: en
           - name: United Arab Emirates
             sources:
               - name: Gulf News
                 url: https://gulfnews.com/feed
+                lang: en
               # SMA-910 (2026-11-30): khaleejtimes.com 403'd the prod crawler, so The
               # National was added. SMA-937 (2026-12-03): fixed. Not an IP block:
               # Cloudflare rejects urllib3's TLS handshake. From the prod VM, curl and
               # stdlib-TLS Python get 200 (5/5), and requests/urllib3 gets 403 (5/5).
               - name: Khaleej Times
                 url: https://www.khaleejtimes.com/api/v1/collections/uae.rss
+                lang: en
                 stdlib_tls: true
               - name: The National
                 url: https://www.thenationalnews.com/arc/outboundfeeds/rss/?outputType=xml
+                lang: en
           - name: Qatar
             sources:
               - name: Al Sharq
                 url: https://al-sharq.com/rss/latestNews
+                lang: ar
               - name: Doha News
                 url: https://dohanews.co/feed
+                lang: en
           - name: Kuwait
             sources:
               - name: Kuwait Times
                 url: https://kuwaittimes.com/rssFeed/0
+                lang: en
           - name: Bahrain
             sources: []
           - name: Oman
             sources:
               - name: Oman Daily
                 url: https://www.omandaily.om/rssFeed/0
+                lang: ar
               - name: Oman Observer
                 url: https://www.omanobserver.om/rssFeed/home-page
+                lang: en
               - name: Times of Oman
                 url: https://timesofoman.com/feed/
+                lang: en
       - slug: iraq-iran-yemen
         name: Iraq, Iran & Yemen
         countries:
@@ -841,10 +1024,13 @@ continents:
             sources:
               - name: Shafaq News
                 url: https://shafaq.com/rss/ar
+                lang: ar
               - name: Iraqi News
                 url: https://www.iraqinews.com/feed/
+                lang: en
               - name: Iraq Business News
                 url: https://www.iraq-businessnews.com/feed
+                lang: en
           - name: Iran
             sources:
               # SMA-937 (2026-12-03): ISNA (https://www.isna.ir/rss), Tehran Times
@@ -860,6 +1046,7 @@ continents:
               # (local-rule second clause) and its feed validates fresh.
               - name: Iran International
                 url: https://www.iranintl.com/en/feed
+                lang: en
               # SMA-891: Tehran-based replacements served from outside Iran.
               # Press TV (state broadcaster) is on the Medianova CDN; presstv.ir/rss.xml
               # redirects here. Tasnim's tasnimnews.ir apex round-robins between
@@ -867,18 +1054,22 @@ continents:
               # (www.tasnimnews.ir is Tehran-only; ifpnews.com has broken DNS.)
               - name: Press TV
                 url: https://www.presstv.co.uk/rss.xml
+                lang: en
               - name: Tasnim News
                 url: https://tasnimnews.ir/en/rss/feed/0/0/0/0/AllStories
+                lang: en
           - name: Yemen
             sources:
               - name: 26 September
                 url: https://en.26sepnews.net/rss
+                lang: en
               # SMA-937 (2026-12-03): Al-Masdar Online (https://www.almasdaronline.com/rss)
               # removed. Cloudflare challenges the prod IP and off-VM too (never
               # succeeded), and its FeedBurner and almasdaronline1.com mirrors are
               # frozen (2021) or 403 (SMA-910).
               - name: Yemen Monitor
                 url: https://www.yemenmonitor.com/feed
+                lang: ar
   - slug: asia-pacific
     name: Asia-Pacific
     lat: 10
@@ -891,18 +1082,23 @@ continents:
             sources:
               - name: South China Morning Post
                 url: https://www.scmp.com/rss/91/feed
+                lang: en
               - name: Sixth Tone
                 url: https://www.sixthtone.com/rss
+                lang: en
           - name: Mongolia
             sources: []
           - name: Japan
             sources:
               - name: Asahi Shimbun
                 url: https://www.asahi.com/rss/asahi/newsheadlines.rdf
+                lang: ja
               - name: Japan Times
                 url: https://www.japantimes.co.jp/news/feed/
+                lang: en
               - name: Japan Today
                 url: https://japantoday.com/feed
+                lang: en
           - name: North Korea
             sources: []
           - name: South Korea
@@ -911,17 +1107,20 @@ continents:
                 url: https://www.yna.co.kr/rss/news.xml
               - name: Korea Herald
                 url: https://www.koreaherald.com/rss/newsAll
+                lang: en
               # SMA-937 (2026-12-03): the old /www/rss/world.xml path sits behind an
               # edge that 403s the prod IP most crawls. The site now advertises
               # feed.koreatimes.co.kr (all news), which returns 200 from prod.
               - name: Korea Times
                 url: https://feed.koreatimes.co.kr/k/allnews.xml
+                lang: en
           - name: Taiwan
             sources:
               - name: Liberty Times
                 url: https://news.ltn.com.tw/rss/all.xml
               - name: Taipei Times
                 url: https://www.taipeitimes.com/xml/index.rss
+                lang: en
       - slug: southeast-asia
         name: Southeast Asia
         countries:
@@ -929,20 +1128,25 @@ continents:
             sources:
               - name: Inquirer
                 url: https://www.inquirer.net/fullfeed/
+                lang: en
               - name: Philstar
                 url: https://www.philstar.com/rss/headlines
+                lang: en
               - name: Rappler
                 url: https://www.rappler.com/feed/
+                lang: en
           - name: Vietnam
             sources:
               - name: VnExpress
                 url: https://vnexpress.net/rss/tin-moi-nhat.rss
               - name: Tuoi Tre News
                 url: https://tuoitrenews.vn/rss
+                lang: en
           - name: Laos
             sources:
               - name: Laotian Times
                 url: https://laotiantimes.com/feed
+                lang: en
           - name: Cambodia
             sources:
               # SMA-890: khmertimeskh.com 403s the prod IP (Cloudflare "Just a moment"
@@ -953,10 +1157,12 @@ continents:
                 url: https://dap-news.com/feed/
               - name: Phnom Penh Post
                 url: https://www.phnompenhpost.com/rss
+                lang: en
           - name: Thailand
             sources:
               - name: Bangkok Post
                 url: https://www.bangkokpost.com/rss/data/topstories.xml
+                lang: en
               # SMA-937 (2026-12-03): Thairath (https://www.thairath.co.th/rss/news)
               # replaced by Matichon (major Thai daily, Thai). thairath.co.th's edge
               # 403s the prod IP on every path, for every client (also SMA-740).
@@ -964,6 +1170,7 @@ continents:
                 url: https://www.matichon.co.th/feed
               - name: Khaosod English
                 url: https://www.khaosodenglish.com/feed/
+                lang: en
           - name: Myanmar
             sources:
               - name: The Irrawaddy (Burmese)
@@ -974,20 +1181,25 @@ continents:
                 url: https://www.sinarharian.com.my/rssFeed/0
               - name: Malay Mail
                 url: https://www.malaymail.com/feed/rss
+                lang: en
               - name: Free Malaysia Today
                 url: https://www.freemalaysiatoday.com/feed/
+                lang: en
           - name: Singapore
             sources:
               - name: The Straits Times
                 url: https://www.straitstimes.com/news/singapore/rss.xml
+                lang: en
               - name: Mothership
                 url: https://mothership.sg/feed/
+                lang: en
           - name: Indonesia
             sources:
               - name: detikNews
                 url: https://news.detik.com/rss
               - name: Antara News
                 url: https://en.antaranews.com/rss/news.xml
+                lang: en
       - slug: south-asia
         name: South Asia
         countries:
@@ -999,32 +1211,40 @@ continents:
             sources:
               - name: The Times of India
                 url: https://timesofindia.indiatimes.com/rssfeedstopstories.cms
+                lang: en
               - name: The Hindu
                 url: https://www.thehindu.com/news/national/feeder/default.rss
+                lang: en
               - name: The Indian Express
                 # SMA-702: indianexpress.com 403s the prod IP; publisher's FeedBurner India section feed.
                 url: https://feeds.feedburner.com/indianexpress/india
+                lang: en
           - name: Pakistan
             sources:
               - name: Dawn
                 url: https://www.dawn.com/feed
+                lang: en
               - name: The Express Tribune
                 url: https://tribune.com.pk/feed/home
+                lang: en
           - name: Sri Lanka
             sources:
               - name: Lankadeepa
                 url: https://www.lankadeepa.lk/rss/latest_news/1
               - name: Daily Mirror
                 url: https://www.dailymirror.lk/rss/breaking_news/108
+                lang: en
               - name: Ada Derana
                 # SMA-702: adaderana.lk 403s the prod IP; publisher's FeedBurner feed (English featured news).
                 url: https://feeds.feedburner.com/adaderana
+                lang: en
           - name: Nepal
             sources:
               - name: Onlinekhabar
                 url: https://www.onlinekhabar.com/feed
               - name: Kathmandu Post
                 url: https://kathmandupost.com/rss
+                lang: en
           - name: Afghanistan
             sources:
               # SMA-937 (2026-12-03): Khaama Press (https://www.khaama.com/feed/)
@@ -1034,10 +1254,13 @@ continents:
               # staff in exile) both answer 200 from prod.
               - name: Ariana News
                 url: https://www.ariananews.af/feed/
+                lang: en
               - name: Hasht-e Subh
                 url: https://8am.media/eng/feed/
+                lang: en
               - name: Afghanistan International
                 url: https://www.afintl.com/en/feed
+                lang: en
       - slug: central-asia
         name: Central Asia
         countries:
@@ -1045,8 +1268,10 @@ continents:
             sources:
               - name: Tengrinews
                 url: https://tengrinews.kz/news.rss
+                lang: ru
               - name: Astana Times
                 url: https://astanatimes.com/feed/
+                lang: en
           - name: Uzbekistan
             sources:
               - name: Kun.uz
@@ -1058,19 +1283,25 @@ continents:
             sources:
               - name: ABC News
                 url: https://www.abc.net.au/news/feed/51120/rss.xml
+                lang: en
               - name: The Sydney Morning Herald
                 url: https://www.smh.com.au/rss/feed.xml
+                lang: en
           - name: New Zealand
             sources:
               - name: NZ Herald
                 url: https://www.nzherald.co.nz/arc/outboundfeeds/rss/section/nz/?outputType=xml&_website=nzh
+                lang: en
               - name: RNZ
                 url: https://www.rnz.co.nz/rss/news.xml
+                lang: en
           - name: Papua New Guinea
             sources:
               - name: Post-Courier
                 url: https://www.postcourier.com.pg/feed
+                lang: en
           - name: Fiji
             sources:
               - name: FBC News
                 url: https://www.fbcnews.com.fj/feed
+                lang: en

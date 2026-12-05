@@ -22,8 +22,10 @@ is_material_retitle). A title already detected as the reader's language while
 translating it into another language skips the provider too. Each outlet's
 detected language is memoised
 (db.source_languages); once an outlet is confidently known to publish in the
-reader's language its headlines are never sent to the provider. A monthly
-character ceiling (TRANSLATION_MONTHLY_CHAR_BUDGET) caps spend — once reached,
+reader's language its headlines are never sent to the provider. SMA-950:
+outlets with a `lang:` in sources.yaml start out confidently known
+(seed_source_languages), so even their first same-language reader is free.
+A monthly character ceiling (TRANSLATION_MONTHLY_CHAR_BUDGET) caps spend — once reached,
 uncached headlines are served in the original language until the month
 rolls over.
 """
@@ -850,6 +852,26 @@ def _translate_missing(pending, lang, client=("human", "")):
 # An outlet must be detected in the same language this many times in a row
 # before its headlines skip the provider for readers of that language.
 SOURCE_CONFIDENCE = 3
+
+
+def seed_source_languages():
+    """SMA-950: load the `lang:` declared per source in sources.yaml into
+    db.source_languages at SOURCE_CONFIDENCE, so localize() skips the
+    provider for same-language readers from the first request instead of
+    after SOURCE_CONFIDENCE paid detections. Run at startup; idempotent.
+    Unseeded outlets keep learning at runtime, and a disagreeing runtime
+    detection still resets a seed (db.record_source_languages).
+
+    No source-language hint is passed to the provider: with one set, Google
+    and Azure stop returning the detected language, which is both how a
+    same-language title is recognised and how a wrong seed gets corrected."""
+    seeds = {s: l for s, l in config.SOURCE_LANGS.items() if l in LANGUAGES}
+    skipped = sorted(set(config.SOURCE_LANGS) - set(seeds))
+    if skipped:
+        log.warning("ignoring unsupported outlet lang for %s", ", ".join(skipped))
+    n = db.seed_source_languages(seeds, SOURCE_CONFIDENCE)
+    log.info("seeded %d outlet languages (%d declared)", n, len(seeds))
+    return n
 
 # SMA-862 retitle rule. A story (same normalized URL) whose title changed
 # reuses its cached translation only when the edit is cosmetic:

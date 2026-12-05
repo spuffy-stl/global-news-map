@@ -253,6 +253,10 @@ def run_crawl(continents=None):
 async def lifespan(app: FastAPI):
     db.init_db()
     sessions.init_db()  # SMA-816
+    try:
+        i18n.seed_source_languages()  # SMA-950
+    except Exception:
+        log.exception("outlet language seeding failed")
     # Purge rows from retired taxonomy versions (e.g. pre-hierarchy
     # 'latin-america' rows left by the SMA-360 rebuild) so /api/status
     # only reports live continents. crawl_all() repeats this after each crawl.
