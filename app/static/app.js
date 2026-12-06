@@ -492,6 +492,11 @@
   // is the localStorage read above, and /api/top-headlines does not depend
   // on the map geometry. Show/fire/load them now; the boot chain below
   // re-checks via the same flags so nothing fires or loads twice.
+  // SMA-946: four hook iterations (SMA-600/618/649/867) never moved
+  // hook_explore off 0-1 per 7d while visitors self-navigate via the map.
+  // Removal test: the banner never renders and hook_shown never fires. All
+  // hook code stays — flip this to true to restore it.
+  var HOOK_BANNER_ENABLED = false; // SMA-946 removal test, window starts 2026-12-06
   var hookShownFired = false;
   var worldHeadlinesStarted = false;
   function startWorldHeadlinesOnce() {
@@ -502,7 +507,7 @@
   var deepLinkBoot = !!(window.GNM_INITIAL_COUNTRY || window.GNM_INITIAL_REGION)
     || /^\/(country|region)\//.test(window.location.pathname || "/");
   if (!deepLinkBoot) {
-    if (welcomeHook && !lastVisitTs) {
+    if (HOOK_BANNER_ENABLED && welcomeHook && !lastVisitTs) {
       hookShownFired = true;
       welcomeHook.classList.remove("hidden");
       trackEvent("hook_shown", {});
@@ -1762,7 +1767,7 @@
     // Deep-link landings arrive with context, so they skip the hook.
     // SMA-589: normally already shown synchronously at script start (see
     // hookShownFired above); this remains as the fallback path.
-    if (!initialCountry && !initialRegion && !lastVisitTs && welcomeHook && !hookShownFired) {
+    if (HOOK_BANNER_ENABLED && !initialCountry && !initialRegion && !lastVisitTs && welcomeHook && !hookShownFired) {
       hookShownFired = true;
       welcomeHook.classList.remove("hidden");
       // SMA-582: impression event so the hook funnel (shown → explore/dismiss)
