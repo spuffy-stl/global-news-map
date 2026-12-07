@@ -979,15 +979,26 @@ def record_failed_search(query):
             conn.close()
 
 
-def get_failed_searches(limit=20):
-    """Top failed story-search terms by count, for the /api/status readout."""
+# SMA-956: entries with no recurrence inside this window drop out of the
+# readout, so a term fixed by search changes (or simply no longer typed)
+# stops masking new failures. Rows stay in the table; a recurrence makes
+# the term visible again with its lifetime count.
+FAILED_SEARCH_WINDOW = timedelta(hours=48)
+
+
+def get_failed_searches(limit=20, now=None):
+    """Top failed story-search terms by count, for the /api/status readout.
+    Only terms seen within FAILED_SEARCH_WINDOW are listed."""
+    now = now or datetime.now(timezone.utc)
+    cutoff = (now - FAILED_SEARCH_WINDOW).isoformat()
     with _lock:
         conn = _connect()
         try:
             cur = conn.execute(
                 """SELECT query, count, last_seen FROM failed_searches
+                   WHERE last_seen >= ?
                    ORDER BY count DESC, last_seen DESC LIMIT ?""",
-                (limit,),
+                (cutoff, limit),
             )
             return [dict(r) for r in cur.fetchall()]
         finally:
