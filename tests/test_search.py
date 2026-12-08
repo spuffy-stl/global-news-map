@@ -1,6 +1,7 @@
 """SMA-893: headline search falls back to nearest matches instead of a
 dead end, for the recorded failed queries ('industry accident(s)',
-'solarvest'), while exact matches and failed-search recording stay as-is.
+'solarvest'), while exact matches stay as-is. SMA-956: only zero-result
+searches are recorded as failed, and the readout drops terms unseen for 48h.
 
 SMA-917: typo tolerance in that fallback — fused words ('factoryfire',
 'factoryvfire'), a missing letter ('fctory', 'fctoryfire') and misspellings
@@ -15,7 +16,7 @@ import os
 import shutil
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from app import config, db, main
 
@@ -74,8 +75,8 @@ class SearchTest(_SearchBase):
             # The rarer word ('accident': 1 story vs 2 for 'industry') ranks first.
             self.assertIn("accident", rows[0]["title"])
             self.assertEqual(len(rows), 3)
-        # Still a dead end for the daily-loop readout.
-        self.assertEqual(self._failed(), {"industry accident", "industry accidents"})
+        # SMA-956: near matches return stories, so they are not dead ends.
+        self.assertEqual(self._failed(), set())
 
     def test_unknown_word_retried_as_prefix(self):
         for q in ("solarvest", "solarve"):
@@ -83,7 +84,7 @@ class SearchTest(_SearchBase):
             self.assertEqual(self._titles(rows),
                              ["Solar park expansion doubles clean energy capacity"], q)
             self.assertEqual(rows[0]["match"], "near")
-        self.assertEqual(self._failed(), {"solarvest", "solarve"})
+        self.assertEqual(self._failed(), set())
 
     def test_nothing_close_stays_empty(self):
         self.assertEqual(self._search("ra;;l"), [])
@@ -149,9 +150,10 @@ class TypoSearchTest(_SearchBase):
                              "Industrial accident at a chemical plant injures five", q)
             self.assertEqual(rows[0]["match"], "near")
 
-    def test_typo_fixes_still_count_as_dead_ends(self):
-        self._search("fctoryfire")
-        self.assertEqual(self._failed(), {"fctoryfire"})
+    def test_typo_fixes_are_not_dead_ends(self):
+        for q in ("fctoryfire", "fctory", "factoryvfire"):
+            self.assertTrue(self._search(q), q)
+        self.assertEqual(self._failed(), set())
 
     def test_vocabulary_follows_new_headlines(self):
         self.assertEqual(self._search("earthqake"), [])
@@ -159,6 +161,47 @@ class TypoSearchTest(_SearchBase):
         rows = self._search("earthqake")
         self.assertEqual(self._titles(rows), ["Earthquake shakes the north"])
         self.assertEqual(rows[0]["suggest"], "earthquake")
+
+
+class FailedSearchExpiryTest(_SearchBase):
+    """SMA-956: /api/status failed_searches lists only current dead ends —
+    stale rows (fixed typos from before SMA-917) drop out after 48h, and a
+    genuinely failing query still shows."""
+
+    def _seed(self, query, count, last_seen):
+        conn = db._connect()
+        try:
+            conn.execute(
+                "INSERT INTO failed_searches (query, count, first_seen, last_seen)"
+                " VALUES (?, ?, ?, ?)", (query, count, last_seen, last_seen))
+            conn.commit()
+        finally:
+            conn.close()
+
+    def _status_failed(self):
+        return {f["query"] for f in main.get_status()["failed_searches"]}
+
+    def test_stale_entries_drop_out_and_real_failures_show(self):
+        old = (datetime.now(timezone.utc) - timedelta(days=2, hours=1)).isoformat()
+        for q, n in (("fctory", 7), ("solarve", 7), ("factoryvfire", 5)):
+            self._seed(q, n, old)
+        self.assertEqual(self._search("qwxzvvk"), [])
+        self.assertEqual(self._status_failed(), {"qwxzvvk"})
+
+    def test_recurrence_revives_entry_with_lifetime_count(self):
+        old = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()
+        self._seed("zzqx", 4, old)
+        self.assertEqual(self._failed(), set())
+        self._search("zzqx")
+        [row] = db.get_failed_searches()
+        self.assertEqual((row["query"], row["count"]), ("zzqx", 5))
+
+    def test_window_edge(self):
+        now = datetime.now(timezone.utc)
+        self._seed("recent", 1, (now - timedelta(hours=47)).isoformat())
+        self._seed("stale", 1, (now - timedelta(hours=49)).isoformat())
+        self.assertEqual({f["query"] for f in db.get_failed_searches(now=now)},
+                         {"recent"})
 
 
 if __name__ == "__main__":
