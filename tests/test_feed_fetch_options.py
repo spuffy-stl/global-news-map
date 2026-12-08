@@ -1,6 +1,7 @@
 """SMA-937: per-feed fetch overrides in sources.yaml (user_agent,
-stdlib_tls, timeout) reach the crawler's request, and feeds without them
-keep the default session, User-Agent and timeout.
+stdlib_tls, timeout; SMA-984: attempts, retry_delay) reach the crawler's
+request, and feeds without them keep the default session, User-Agent,
+timeout and single 3s retry.
 
 Offline: the sessions' get() is patched; no network.
 
@@ -54,11 +55,32 @@ class FeedFetchOptionsTest(unittest.TestCase):
         ctx = adapter.poolmanager.connection_pool_kw["ssl_context"]
         self.assertIsInstance(ctx, ssl.SSLContext)
 
+    def test_default_retry_is_one_retry_after_3s(self):
+        with mock.patch.object(crawler._session, "get", side_effect=OSError("down")) as get, \
+                mock.patch.object(crawler.time, "sleep") as sleep:
+            with self.assertRaises(OSError):
+                crawler._fetch({"name": "X", "url": "https://example.com/rss"})
+        self.assertEqual(get.call_count, 2)
+        sleep.assert_called_once_with(3)
+
+    def test_attempts_and_retry_delay_override(self):
+        # SMA-984: retry past the DNS TTL, succeed on the last attempt.
+        with mock.patch.object(crawler._session, "get",
+                               side_effect=[OSError("t/o"), OSError("t/o"), _Resp()]) as get, \
+                mock.patch.object(crawler.time, "sleep") as sleep:
+            body = crawler._fetch({"name": "X", "url": "https://example.com/rss",
+                                   "attempts": 3, "retry_delay": 65})
+        self.assertEqual(body, b"<rss/>")
+        self.assertEqual(get.call_count, 3)
+        self.assertEqual(sleep.call_args_list, [mock.call(65), mock.call(65)])
+
     def test_sources_yaml_options_reach_feed_index(self):
         feeds = {f["name"]: f for f in config.iter_feeds()}
         self.assertEqual(feeds["CBC"]["user_agent"], "GlobalNewsMap/1.0")
         self.assertTrue(feeds["Khaleej Times"]["stdlib_tls"])
         self.assertEqual(feeds["Diario Co Latino"]["timeout"], 75)
+        self.assertEqual(feeds["Tasnim News"]["attempts"], 3)
+        self.assertEqual(feeds["Tasnim News"]["retry_delay"], 65)
         # Options never leak onto feeds that don't set them.
         self.assertNotIn("user_agent", feeds["Global News"])
         self.assertNotIn("stdlib_tls", feeds["Gulf News"])

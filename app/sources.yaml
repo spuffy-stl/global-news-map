@@ -1055,9 +1055,17 @@ continents:
               - name: Press TV
                 url: https://www.presstv.co.uk/rss.xml
                 lang: en
+              # SMA-984 (2026-12-08): failed 2 crawls running (Dec 7-8). From the
+              # prod VM the Sofia IP (5.172.177.212) answers 200 in <1s while the
+              # Tehran IP (185.167.124.247) times out; the A record rotates
+              # between them with a 60s TTL, and the default retry (3s later)
+              # reuses the cached bad IP. Retry past the TTL so each attempt
+              # re-resolves: worst case 3x20s + 2x65s for this feed only.
               - name: Tasnim News
                 url: https://tasnimnews.ir/en/rss/feed/0/0/0/0/AllStories
                 lang: en
+                attempts: 3
+                retry_delay: 65
           - name: Yemen
             sources:
               - name: 26 September
@@ -1190,8 +1198,15 @@ continents:
               - name: The Straits Times
                 url: https://www.straitstimes.com/news/singapore/rss.xml
                 lang: en
-              - name: Mothership
-                url: https://mothership.sg/feed/
+              # SMA-984 (2026-12-08): Mothership (https://mothership.sg/feed/)
+              # replaced. Since Dec 5 /feed/ serves a sitemap <urlset> (links and
+              # dates only, no titles) instead of RSS, and the site exposes no
+              # other feed (/rss, /rss.xml, /feed/atom/, ?feed=rss2 all 404 or
+              # HTML; no <link rel="alternate"> on the homepage). CNA (Mediacorp)
+              # is independent of The Straits Times (SPH Media); category 10416 =
+              # its Singapore section.
+              - name: CNA
+                url: https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=10416
                 lang: en
           - name: Indonesia
             sources:

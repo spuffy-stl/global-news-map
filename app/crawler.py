@@ -63,16 +63,19 @@ def _fetch(feed):
     session = _stdlib_tls_session if feed.get("stdlib_tls") else _session
     headers = {"User-Agent": feed["user_agent"]} if feed.get("user_agent") else None
     timeout = feed.get("timeout") or config.REQUEST_TIMEOUT
+    # SMA-984: per-feed attempts / retry_delay (see config.FEED_FETCH_OPTIONS).
+    attempts = max(1, int(feed.get("attempts") or 2))
+    retry_delay = feed.get("retry_delay") or 3
     last_exc = None
-    for attempt in (1, 2):
+    for attempt in range(1, attempts + 1):
         try:
             resp = session.get(url, headers=headers, timeout=timeout)
             resp.raise_for_status()
             return resp.content
         except Exception as exc:
             last_exc = exc
-            if attempt == 1:
-                time.sleep(3)
+            if attempt < attempts:
+                time.sleep(retry_delay)
     raise last_exc
 
 

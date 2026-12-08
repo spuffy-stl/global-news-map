@@ -32,7 +32,11 @@ _FEED_INDEX = {}
 #                        urllib3's (some Cloudflare zones block urllib3's TLS
 #                        handshake but accept the stdlib one)
 #   timeout: int      -- read timeout in seconds, for slow-but-working feeds
-FEED_FETCH_OPTIONS = ("user_agent", "stdlib_tls", "timeout")
+#   attempts: int     -- fetch attempts before giving up (default 2)
+#   retry_delay: int  -- seconds between attempts (default 3); SMA-984: set it
+#                        past the DNS TTL for hosts that round-robin between a
+#                        reachable and an unreachable IP, so a retry re-resolves
+FEED_FETCH_OPTIONS = ("user_agent", "stdlib_tls", "timeout", "attempts", "retry_delay")
 # SMA-950: optional per-source `lang:` (an i18n.LANGUAGES code) — the
 # outlet's publishing language, seeded into db.source_languages at startup
 # so same-language readers skip the translation provider from day one.
