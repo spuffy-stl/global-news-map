@@ -752,18 +752,35 @@ def client_class(user_agent):
     return ("human", "")
 
 
-def _spend_left(kind):
+def _day_kind(kind):
+    # SMA-973: per-client-kind day rows ("YYYY-MM-DD:indexer") in the same
+    # table, so who spent today's allowance survives a container restart
+    # (the spend log line does not).
+    return "%s:%s" % (_day(), kind)
+
+
+def _pacing():
+    """(month_used, day_used, allowance): today's allowance is the budget
+    left at the start of the day split evenly over the days left in the
+    month. allowance is None with pacing off."""
+    month_used = db.get_translation_usage(_month())["chars"]
+    day_used = db.get_translation_usage(_day())["chars"]
+    if not config.TRANSLATION_DAILY_PACING:
+        return month_used, day_used, None
+    now = datetime.now(timezone.utc)
+    days_left = calendar.monthrange(now.year, now.month)[1] - now.day + 1
+    allowance = (config.TRANSLATION_MONTHLY_CHAR_BUDGET
+                 - (month_used - day_used)) // days_left
+    return month_used, day_used, max(0, allowance)
+
+
+def _spend_left(kind, pacing=None):
     """Characters this request may still send to the provider: the
     monthly ceiling, and with pacing on, today's share of what was left
     at the start of the day (an indexer gets only part of that share)."""
-    month_used = db.get_translation_usage(_month())["chars"]
+    month_used, day_used, allowance = pacing or _pacing()
     left = config.TRANSLATION_MONTHLY_CHAR_BUDGET - month_used
-    if config.TRANSLATION_DAILY_PACING:
-        now = datetime.now(timezone.utc)
-        days_left = calendar.monthrange(now.year, now.month)[1] - now.day + 1
-        day_used = db.get_translation_usage(_day())["chars"]
-        allowance = (config.TRANSLATION_MONTHLY_CHAR_BUDGET
-                     - (month_used - day_used)) // days_left
+    if allowance is not None:
         if kind == "indexer":
             allowance = int(allowance * config.TRANSLATION_INDEXER_DAILY_SHARE)
         left = min(left, allowance - day_used)
@@ -771,14 +788,26 @@ def _spend_left(kind):
 
 
 def usage():
-    """Current-month character usage vs the ceiling (for /api/status)."""
+    """Current-month character usage vs the ceiling (for /api/status),
+    plus today's paced allowance (SMA-973): day_used / day_allowance /
+    day_left, and spend_left for a human and for an indexer request."""
     u = db.get_translation_usage(_month())
     u["budget"] = config.TRANSLATION_MONTHLY_CHAR_BUDGET
     u["provider"] = config.TRANSLATION_PROVIDER
+    pacing = _pacing()
+    _, day_used, allowance = pacing
+    u["day"] = _day()
+    u["day_used"] = day_used
+    u["day_allowance"] = allowance
+    u["day_left"] = None if allowance is None else max(0, allowance - day_used)
+    u["spend_left"] = _spend_left("human", pacing)
+    u["indexer_spend_left"] = _spend_left("indexer", pacing)
+    u["day_by_client"] = {k: db.get_translation_usage(_day_kind(k))["chars"]
+                          for k in ("indexer", "human")}
     return u
 
 
-def _call_provider(texts, lang):
+def _call_provider(texts, lang, kind="human"):
     global _backoff_until
     fn = PROVIDERS.get(config.TRANSLATION_PROVIDER)
     if fn is None:
@@ -794,6 +823,7 @@ def _call_provider(texts, lang):
             # Counted for the dev stub too, so the ceiling is testable offline.
             db.add_translation_usage(_month(), sum(len(s) for s in chunk))
             db.add_translation_usage(_day(), sum(len(s) for s in chunk))
+            db.add_translation_usage(_day_kind(kind), sum(len(s) for s in chunk))
     except Exception as e:
         # Log the failure class only — never the request (keys live in it).
         log.warning("translation provider %s failed: %s",
@@ -833,7 +863,7 @@ def _translate_missing(pending, lang, client=("human", "")):
         log.info("translating %d headlines (%d chars) lang=%s client=%s%s",
                  len(todo), sum(len(row[1]) for row in todo), lang,
                  client[0], ":" + client[1] if client[1] else "")
-        results = _call_provider([row[1] for row in todo], lang)
+        results = _call_provider([row[1] for row in todo], lang, client[0])
         if not results:
             return cached
         rows, detections = [], []
