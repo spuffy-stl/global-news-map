@@ -132,6 +132,98 @@ class DailyPacingTest(CacheTestBase):
         self.assertEqual(self.usage()["chars"], 10 * self.SIZE)
 
 
+class UsageDayAllowanceTest(CacheTestBase):
+    """SMA-973: /api/status exposes today's paced allowance."""
+    SIZE = DailyPacingTest.SIZE
+
+    def setUp(self):
+        super().setUp()
+        config.TRANSLATION_DAILY_PACING = True
+        self.addCleanup(setattr, config, "TRANSLATION_INDEXER_DAILY_SHARE",
+                        config.TRANSLATION_INDEXER_DAILY_SHARE)
+        config.TRANSLATION_INDEXER_DAILY_SHARE = 0.5
+        for i in range(10):
+            self.add("Titre français numéro %02d" % i, "https://lemonde.fr/u/%d" % i)
+
+    def test_existing_keys_kept(self):
+        u = i18n.usage()
+        for key in ("month", "chars", "calls", "budget", "provider"):
+            self.assertIn(key, u)
+
+    def test_fresh_day_allowance(self):
+        allowance = 4 * self.SIZE + 1
+        config.TRANSLATION_MONTHLY_CHAR_BUDGET = _days_left() * allowance
+        u = i18n.usage()
+        self.assertEqual(u["day"], i18n._day())
+        self.assertEqual(u["day_used"], 0)
+        self.assertEqual(u["day_allowance"], allowance)
+        self.assertEqual(u["day_left"], allowance)
+        self.assertEqual(u["spend_left"], allowance)
+        self.assertEqual(u["indexer_spend_left"], allowance // 2)
+        self.assertEqual(u["day_by_client"], {"indexer": 0, "human": 0})
+
+    def test_allowance_math_matches_pacing(self):
+        allowance = 4 * self.SIZE + 1
+        days = _days_left()
+        config.TRANSLATION_MONTHLY_CHAR_BUDGET = days * allowance
+        self.view(user_agent=GOOGLEBOT)  # indexer share: 2 titles
+        self.view(user_agent=CHROME)     # humans take the rest: 2 more
+        u = i18n.usage()
+        self.assertEqual(u["day_used"], 4 * self.SIZE)
+        self.assertEqual(u["chars"], 4 * self.SIZE)
+        # Today's spend does not shrink today's allowance.
+        self.assertEqual(u["day_allowance"], allowance)
+        self.assertEqual(u["day_left"], 1)
+        self.assertEqual(u["spend_left"], 1)
+        self.assertEqual(u["indexer_spend_left"], 0)
+        self.assertEqual(u["day_by_client"],
+                         {"indexer": 2 * self.SIZE, "human": 2 * self.SIZE})
+
+    def test_earlier_days_shrink_allowance(self):
+        days = _days_left()
+        budget = days * 1000
+        config.TRANSLATION_MONTHLY_CHAR_BUDGET = budget
+        db.add_translation_usage(i18n._month(), budget // 2)
+        u = i18n.usage()
+        self.assertEqual(u["day_allowance"], (budget - budget // 2) // days)
+
+    def test_floors_at_zero_when_month_overspent(self):
+        config.TRANSLATION_MONTHLY_CHAR_BUDGET = 1000
+        db.add_translation_usage(i18n._month(), 1500)
+        db.add_translation_usage(i18n._day(), 200)
+        u = i18n.usage()
+        self.assertEqual(u["day_allowance"], 0)
+        self.assertEqual(u["day_left"], 0)
+        self.assertEqual(u["spend_left"], 0)
+        self.assertEqual(u["indexer_spend_left"], 0)
+
+    def test_day_left_floors_at_zero(self):
+        config.TRANSLATION_MONTHLY_CHAR_BUDGET = _days_left() * 100
+        db.add_translation_usage(i18n._month(), 150)
+        db.add_translation_usage(i18n._day(), 150)
+        u = i18n.usage()
+        self.assertEqual(u["day_allowance"], 100)
+        self.assertEqual(u["day_left"], 0)
+        self.assertEqual(u["spend_left"], 0)
+
+    def test_pacing_off(self):
+        config.TRANSLATION_DAILY_PACING = False
+        config.TRANSLATION_MONTHLY_CHAR_BUDGET = 5000
+        db.add_translation_usage(i18n._month(), 1200)
+        u = i18n.usage()
+        self.assertIsNone(u["day_allowance"])
+        self.assertIsNone(u["day_left"])
+        self.assertEqual(u["spend_left"], 3800)
+        self.assertEqual(u["indexer_spend_left"], 3800)
+
+    def test_status_endpoint_carries_day_keys(self):
+        config.TRANSLATION_MONTHLY_CHAR_BUDGET = _days_left() * 100
+        t = main.get_status()["translation"]
+        for key in ("budget", "chars", "day_used", "day_allowance", "day_left",
+                    "spend_left", "indexer_spend_left", "day_by_client"):
+            self.assertIn(key, t)
+
+
 class EndpointUserAgentTest(CacheTestBase):
     """The JSON APIs pass the request's User-Agent through (route called
     directly: starlette's TestClient needs a package the venv lacks)."""
