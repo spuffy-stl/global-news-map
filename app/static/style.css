@@ -290,6 +290,17 @@ body {
 }
 .btn.follow:hover { background: rgba(251, 191, 36, 0.2); box-shadow: none; }
 .btn.follow.on { background: #fbbf24; color: #1f1400; border-color: #fbbf24; }
+/* SMA-955: inline post-story-click follow prompt — a slim amber row above
+   the story list, never an overlay. */
+.follow-prompt {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  margin: 0 0 12px; padding: 8px 10px; border-radius: 10px;
+  background: rgba(251, 191, 36, 0.08); border: 1px solid rgba(251, 191, 36, 0.3);
+  color: #fde68a; font-size: 13px;
+}
+.follow-prompt.hidden { display: none; }
+.follow-prompt-text { flex: 1 1 180px; }
+.follow-prompt .btn.ghost { padding: 4px 8px; }
 
 /* Breadcrumb + chips ------------------------------------------------------ */
 .chips { padding: 14px 6px 22px 16px; }

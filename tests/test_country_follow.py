@@ -61,6 +61,30 @@ class CountryFollowTest(unittest.TestCase):
         page = self._html(main.country_page("cambodia", _request("/country/cambodia")))
         self._assert_hidden_hooks(page)
 
+    def test_follow_prompt_ships_hidden(self):
+        # SMA-955: the inline follow prompt is in the shell but hidden; JS
+        # only reveals it after a story click on a country view.
+        for page in (self._html(main.index(_request("/"))),
+                     self._html(main.country_page("cambodia", _request("/country/cambodia")))):
+            self.assertRegex(page, r'<div id="followPrompt" class="[^"]*\bhidden\b')
+
+    def test_follow_prompt_gating(self):
+        # SMA-955: shown only from the story-click handlers (never on boot),
+        # only on country-level panels, once per session, never for a
+        # country already followed; Follow reuses follow_country.
+        js = open(os.path.join(main.STATIC_DIR, "app.js"), encoding="utf-8").read()
+        body = re.search(r"function maybeShowFollowPrompt\(\) \{(.*?)\n  \}", js, re.S).group(1)
+        self.assertIn('panelLevel !== "country"', body)
+        self.assertIn("followPromptUsed()", body)
+        self.assertIn("getFollows().indexOf(admin) !== -1", body)
+        self.assertIn("sessionStorage.setItem(FOLLOW_PROMPT_KEY", body)
+        callers = [m.start() for m in re.finditer(r"maybeShowFollowPrompt\(\);", js)]
+        self.assertEqual(len(callers), 2)  # the two click_story handlers only
+        for pos in callers:
+            self.assertIn('trackEvent("click_story"', js[max(0, pos - 600):pos])
+        self.assertIn('toggleFollow("prompt")', js)
+        self.assertNotIn('trackEvent("follow_prompt', js)
+
     def test_session_log_accepts_follow_events(self):
         sid = "a" * 32
         for ev in ("follow_country", "unfollow_country",

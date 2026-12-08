@@ -73,6 +73,13 @@
       </div>
     </div>
     <div id="panelMeta" class="panel-meta"></div>
+    <!-- SMA-955: inline follow prompt. JS shows it on a country view after a
+         story click, once per session, when that country isn't followed. -->
+    <div id="followPrompt" class="follow-prompt hidden" role="status">
+      <span id="followPromptText" class="follow-prompt-text"></span>
+      <button id="followPromptYes" class="btn follow" type="button">☆ Follow</button>
+      <button id="followPromptNo" class="btn ghost" type="button" aria-label="Dismiss follow suggestion">✕</button>
+    </div>
     <div id="stories" class="stories">
       <p class="hint">Select a region on the map to see its top headlines.</p>
     </div>

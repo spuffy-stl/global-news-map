@@ -349,7 +349,7 @@
     followBtn.classList.toggle("on", on);
     followBtn.classList.remove("hidden");
   }
-  if (followBtn) followBtn.addEventListener("click", function () {
+  function toggleFollow(via) {
     var admin = active.country;
     if (!admin) return;
     var list = getFollows();
@@ -359,11 +359,59 @@
     else list.splice(i, 1);
     if (!setFollows(list.slice(0, FOLLOW_MAX))) return; // storage unavailable — nothing to promise
     var f = findCountry(admin);
-    trackEvent(following ? "follow_country" : "unfollow_country", {
-      country: admin, continent: f ? f.continent.slug : ""
-    });
+    var params = { country: admin, continent: f ? f.continent.slug : "" };
+    if (via) params.via = via;
+    trackEvent(following ? "follow_country" : "unfollow_country", params);
     paintFollowBtn();
+  }
+  if (followBtn) followBtn.addEventListener("click", function () {
+    hideFollowPrompt();
+    toggleFollow();
   });
+
+  // SMA-955: follow_country stayed 0 in 7d — the small header toggle was
+  // never noticed. After a story click on a country view (the reader has
+  // just shown interest in THAT country) offer the follow once, inline
+  // above the story list. Never on landing, never on the world view, never
+  // for an already-followed country, at most once per tab session (the
+  // per-tab marker is set when shown, so dismissing ends it for the
+  // session). The Follow action reuses toggleFollow -> follow_country,
+  // tagged via="prompt" so the prompt's share is readable in GA.
+  var followPrompt = document.getElementById("followPrompt");
+  var followPromptText = document.getElementById("followPromptText");
+  var followPromptYes = document.getElementById("followPromptYes");
+  var followPromptNo = document.getElementById("followPromptNo");
+  var FOLLOW_PROMPT_KEY = "gnm_follow_prompted";
+  var followPromptShown = false; // in-memory copy if sessionStorage is unavailable
+  var followPromptCountry = null;
+  function followPromptUsed() {
+    if (followPromptShown) return true;
+    try { return !!window.sessionStorage.getItem(FOLLOW_PROMPT_KEY); } catch (e) { return false; }
+  }
+  function hideFollowPrompt() {
+    followPromptCountry = null;
+    if (followPrompt) followPrompt.classList.add("hidden");
+  }
+  function maybeShowFollowPrompt() {
+    if (!followPrompt || !followBtn) return;
+    var admin = active.country;
+    if (!admin || panelLevel !== "country") return;
+    if (followPromptUsed() || getFollows().indexOf(admin) !== -1) return;
+    followPromptShown = true;
+    try { window.sessionStorage.setItem(FOLLOW_PROMPT_KEY, "1"); } catch (e) {}
+    var f = findCountry(admin);
+    var label = f ? (f.country.label || admin) : admin;
+    followPromptCountry = admin;
+    followPromptText.textContent = tr("follow_prompt", "Follow {country}? We'll show its new stories on your next visit.", { country: label });
+    followPromptYes.textContent = tr("follow", "☆ Follow");
+    followPrompt.classList.remove("hidden");
+  }
+  if (followPromptYes) followPromptYes.addEventListener("click", function () {
+    var admin = followPromptCountry;
+    hideFollowPrompt();
+    if (admin && admin === active.country && getFollows().indexOf(admin) === -1) toggleFollow("prompt");
+  });
+  if (followPromptNo) followPromptNo.addEventListener("click", hideFollowPrompt);
   function followCountHTML(n) {
     if (n == null) return "";
     if (n === 0) return '<span class="ts-count">' + esc(tr("follow_up_to_date", "up to date")) + "</span>";
@@ -991,6 +1039,7 @@
       }
     }
     paintFollowBtn(); // SMA-927
+    if (followPromptCountry && followPromptCountry !== active.country) hideFollowPrompt(); // SMA-955
     drawNav();
   }
 
@@ -1297,6 +1346,7 @@
       level: panelLevel,
       source: art ? art.getAttribute("data-source") || "" : "",
     }, { story: a.href || "" });
+    maybeShowFollowPrompt(); // SMA-955
   });
 
   // SMA-566: whole-card click — the card looked static (title in plain ink,
@@ -1316,6 +1366,7 @@
       via: "card",
     }, { story: link.href });
     window.open(link.href, "_blank", "noopener");
+    maybeShowFollowPrompt(); // SMA-955
   });
 
   // SMA-849: world list-end CTA. With the map ready the view switches in
