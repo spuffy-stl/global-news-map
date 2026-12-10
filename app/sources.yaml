@@ -1317,6 +1317,10 @@ continents:
                 lang: en
           - name: Fiji
             sources:
+              # SMA-996 (2026-12-10): not blocked, just slow -- the 12:02 UTC crawl
+              # read-timed out at the 20s default on both attempts while the feed
+              # answers fine off-VM. Fiji's only source, so give it more time.
               - name: FBC News
                 url: https://www.fbcnews.com.fj/feed
                 lang: en
+                timeout: 45

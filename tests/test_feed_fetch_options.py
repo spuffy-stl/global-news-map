@@ -79,6 +79,7 @@ class FeedFetchOptionsTest(unittest.TestCase):
         self.assertEqual(feeds["CBC"]["user_agent"], "GlobalNewsMap/1.0")
         self.assertTrue(feeds["Khaleej Times"]["stdlib_tls"])
         self.assertEqual(feeds["Diario Co Latino"]["timeout"], 75)
+        self.assertEqual(feeds["FBC News"]["timeout"], 45)  # SMA-996
         self.assertEqual(feeds["Tasnim News"]["attempts"], 3)
         self.assertEqual(feeds["Tasnim News"]["retry_delay"], 65)
         # Options never leak onto feeds that don't set them.
