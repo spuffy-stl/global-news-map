@@ -80,11 +80,20 @@ class FeedFetchOptionsTest(unittest.TestCase):
         self.assertTrue(feeds["Khaleej Times"]["stdlib_tls"])
         self.assertEqual(feeds["Diario Co Latino"]["timeout"], 75)
         self.assertEqual(feeds["FBC News"]["timeout"], 45)  # SMA-996
+        self.assertEqual(feeds["Kathmandu Post"]["timeout"], 45)  # SMA-1002
         self.assertEqual(feeds["Tasnim News"]["attempts"], 3)
         self.assertEqual(feeds["Tasnim News"]["retry_delay"], 65)
         # Options never leak onto feeds that don't set them.
         self.assertNotIn("user_agent", feeds["Global News"])
         self.assertNotIn("stdlib_tls", feeds["Gulf News"])
+
+    def test_angola_o_pais_uses_naked_domain(self):
+        # SMA-1002: www.opais.ao loops (508) in prod. Mozambique also has an
+        # "O País", so look the feeds up by country, not by name.
+        by_country = {s["country"]: f["url"] for f in config.iter_feeds()
+                      if f["name"] == "O País" for s in f["subscribers"]}
+        self.assertEqual(by_country["Angola"], "https://opais.ao/feed/")
+        self.assertEqual(by_country["Mozambique"], "https://opais.co.mz/feed/")
 
 
 if __name__ == "__main__":
