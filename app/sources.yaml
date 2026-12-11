@@ -798,8 +798,10 @@ continents:
         countries:
           - name: Angola
             sources:
+              # SMA-1002 (2026-12-11): www.opais.ao 301s to the naked domain and
+              # prod gets 508 Loop Detected on www; the naked feed serves RSS.
               - name: O País
-                url: https://www.opais.ao/feed/
+                url: https://opais.ao/feed/
                 lang: pt
               - name: Correio Kianda
                 url: https://correiokianda.info/feed/
@@ -1257,9 +1259,12 @@ continents:
             sources:
               - name: Onlinekhabar
                 url: https://www.onlinekhabar.com/feed
+              # SMA-1002 (2026-12-11): feed is valid but prod read-times-out at
+              # the 20s default; same fix as FBC News (SMA-996).
               - name: Kathmandu Post
                 url: https://kathmandupost.com/rss
                 lang: en
+                timeout: 45
           - name: Afghanistan
             sources:
               # SMA-937 (2026-12-03): Khaama Press (https://www.khaama.com/feed/)
