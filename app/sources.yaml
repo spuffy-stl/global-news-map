@@ -391,8 +391,13 @@ continents:
                 url: https://www.polsatnews.pl/rss/wszystkie.xml
           - name: Hungary
             sources:
-              - name: Telex
-                url: https://telex.hu/rss
+              # SMA-1004 (2026-12-12): Telex (https://telex.hu/rss) replaced. Prod
+              # gets "403 Forbidden" since Dec 11 (last success 2026-12-11 14:08
+              # UTC) while off-VM it serves 200 to every UA incl. ours, so it's
+              # an IP block at telex.hu's Cloudflare edge, not a UA one. 444 is
+              # the closest fit: independent online general-news daily.
+              - name: "444"
+                url: https://444.hu/feed
               - name: Index
                 url: https://www.index.hu/24ora/rss/
           - name: Romania
