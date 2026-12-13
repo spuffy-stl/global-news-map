@@ -918,8 +918,16 @@ continents:
                 # SMA-702: www.timesofisrael.com 403s the prod IP; same feed via the publisher's FeedBurner.
                 url: https://feeds.feedburner.com/TheTimesOfIsrael
                 lang: en
-              - name: Arutz Sheva
-                url: https://www.israelnationalnews.com/Rss.aspx?act=.1
+              # SMA-1005 (2026-12-13): Arutz Sheva
+              # (https://www.israelnationalnews.com/Rss.aspx?act=.1) replaced.
+              # Prod gets "403 Forbidden" since Dec 12 (last success 2026-12-12
+              # 17:00 UTC; curl from the VM with our headers also 403s) while
+              # off-VM it serves 200 valid RSS, so it's an IP block at its
+              # BunnyCDN edge. Haaretz English is the closest fit: national
+              # general-news daily, not on Cloudflare (varnish), and the VM
+              # fetches it 200 with 100 fresh items.
+              - name: Haaretz
+                url: https://www.haaretz.com/srv/haaretz-latest-headlines
                 lang: en
           - name: Palestine
             sources:
