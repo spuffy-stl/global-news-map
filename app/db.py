@@ -502,7 +502,7 @@ def get_headlines(level, key, limit=10):
 
 
 def get_top_headlines(limit=15):
-    """Most recent headlines across all continents (world view / first-visit hook).
+    """Most recent headlines across all continents (world view).
 
     SMA-607: a plain global recency sort lets one feed's fresh crawl batch
     fill the whole world panel (live check 2026-10-14: 11/15 Sri Lanka, all
@@ -525,9 +525,9 @@ def get_top_headlines(limit=15):
     here; a week-old story never belongs in "Top stories right now".
 
     SMA-695: duplicate normalized titles are dropped, and non-Latin-script
-    titles are deferred to the backfill so the list (and the hook teaser
-    that reads its first item) opens in a script most visitors can read;
-    they still fill the list when Latin-script stories run short.
+    titles are deferred to the backfill so the list opens in a script most
+    visitors can read; they still fill the list when Latin-script stories
+    run short.
     """
     pool_limit = max(limit * 20, 100)
     cut_fresh, _ = _fresh_cutoffs()

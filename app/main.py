@@ -419,13 +419,6 @@ def _localize_shell(page, lang, pref):
              'placeholder="' + html.escape(T("search_ph", n=n), quote=True) + '"'),
             ('class="updated">loading…</span>',
              'class="updated">' + html.escape(T("loading")) + "</span>"),
-            ("<p><strong>See what the world is reading today.</strong> Tap a glowing marker "
-             f"to read headlines from local outlets in {n} countries.</p>",
-             "<p><strong>" + html.escape(T("hook_title")) + "</strong> "
-             + html.escape(T("hook_body", n=n)) + "</p>"),
-            (">🌍 Take me to a trending country</button>",
-             ">" + html.escape(T("hook_explore")) + "</button>"),
-            (">🔍 Find a country</button>", ">" + html.escape(T("hook_search")) + "</button>"),
             (">Tip: scroll or pinch to zoom — regions appear, then country-level stories.</p>",
              ">" + html.escape(T("zoom_tip")) + "</p>"),
             ('<h2 id="panelTitle">Top stories</h2>',
@@ -1368,7 +1361,7 @@ def _headlines_for(continent, region, country, limit):
 @app.get("/api/top-headlines")
 def get_top_headlines(limit: int = Query(15, ge=1, le=50), lang: str = Query(None),
                       request: Request = None):
-    """Most recent headlines across all continents (world view / first-visit hook)."""
+    """Most recent headlines across all continents (world view)."""
     items = db.get_top_headlines(limit)
     lang = _api_lang(lang)
     return i18n.localize(items, lang, _ua(request)) if lang else items

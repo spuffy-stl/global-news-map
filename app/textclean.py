@@ -108,7 +108,7 @@ _NON_LATIN_RE = re.compile(
 
 def is_non_latin(title):
     """True when the title uses a non-Latin script. The world list prefers
-    Latin-script titles (SMA-695) so the homepage and hook teaser don't
-    open in a script most visitors can't read; Latin-script languages
+    Latin-script titles (SMA-695) so the homepage doesn't open in a
+    script most visitors can't read; Latin-script languages
     (French, Spanish, German, ...) are unaffected."""
     return bool(_NON_LATIN_RE.search(title or ""))
