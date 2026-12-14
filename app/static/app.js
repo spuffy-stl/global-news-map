@@ -27,12 +27,6 @@
   var zoomResetBtn = document.getElementById("zoomReset");
   var zoomTipEl = document.getElementById("zoomTip");
   var freshBadge = document.getElementById("freshBadge");
-  // SMA-561: first-visit landing hook.
-  var welcomeHook = document.getElementById("welcomeHook");
-  var hookExplore = document.getElementById("hookExplore");
-  var hookSearch = document.getElementById("hookSearch");
-  var hookDismiss = document.getElementById("hookDismiss");
-  var hookTeaser = document.getElementById("hookTeaser");
 
   // SMA-829: visitor-language UI. The server injects window.GNM_I18N
   // ({lang, strings}) only when translation is enabled; without it tr()
@@ -165,132 +159,6 @@
       // clicking — land on the top of the current list instead of nothing.
       storiesEl.scrollIntoView({ behavior: "smooth", block: "start" });
     }
-  });
-
-  // SMA-561: first-visit landing hook. hideHook() runs on any map navigation
-  // so the banner never lingers after the visitor has acted.
-  function hideHook() {
-    if (welcomeHook) welcomeHook.classList.add("hidden");
-  }
-  // SMA-600: Explore used to only zoom the map to region level — the story
-  // panel never changed, and before mapZoom existed the click did nothing
-  // at all beyond hiding the banner. Result: hook_explore = 1 against
-  // hook_shown = 20 in 7d. Now Explore completes a real first interaction:
-  // it selects a trending country drawn from the live world headlines, so
-  // the panel visibly switches to that country's local stories and the map
-  // zooms to it. Clicks that arrive before the map/hierarchy are ready are
-  // queued (pendingHookExplore) and run from the boot handler below.
-  var worldTopItems = [];
-  var pendingHookExplore = false;
-  // SMA-618: hook_explore stayed 0 against hook_shown 31-35 in 7d even though
-  // the click path verified working (headless click fired the event and
-  // switched the panel). The banner asked for a click before the visitor had
-  // seen any value. So the banner now carries a real headline: once the world
-  // headlines and the hierarchy are both in, populateHookTeaser() picks the
-  // newest resolvable country, shows its actual headline in the banner, and
-  // Explore goes deterministically to THAT country — value before the click,
-  // and the teaser and the destination always match.
-  var hookPick = null;
-  function populateHookTeaser() {
-    if (!hookTeaser || hookPick || !worldTopItems.length || !continents.length) return;
-    for (var i = 0; i < worldTopItems.length; i++) {
-      var s = worldTopItems[i];
-      if (s.country && s.title && findCountry(s.country)) {
-        hookPick = s.country;
-        var title = s.title_translated || s.title;
-        var t = title.length > 120 ? title.slice(0, 117) + "…" : title;
-        // SMA-649: the teaser headline itself is the click target. Tracking
-        // verified working (headless clicks fire hook_explore on both the
-        // late and queued-early paths), yet hook_explore stayed 0 against
-        // hook_shown 26-30 in 7d while the same visitors self-navigated
-        // (select_country 43-48). The generic CTA button is ignored; the
-        // headline is the value, so make IT clickable (see listener below).
-        hookTeaser.innerHTML = "<strong>Trending in " + esc(s.country) + ":</strong> " + esc(t)
-          + " <span class=\"hook-teaser-cta\">See its stories →</span>";
-        hookTeaser.setAttribute("role", "button");
-        hookTeaser.setAttribute("tabindex", "0");
-        hookTeaser.title = "See stories from " + s.country;
-        hookTeaser.classList.remove("hidden");
-        // SMA-867: lead with the headline — demote the generic copy (CSS).
-        if (welcomeHook) welcomeHook.classList.add("has-teaser");
-        return;
-      }
-    }
-  }
-  function exploreFromHook() {
-    if (!continents.length || !mapZoom) { pendingHookExplore = true; return false; }
-    if (hookPick && findCountry(hookPick)) {
-      var hf = findCountry(hookPick);
-      trackEvent("hook_explore", { country: hookPick, continent: hf ? hf.continent.slug : "" });
-      pendingHookExplore = false;
-      selectCountry(hookPick, true);
-      return true;
-    }
-    // Distinct countries among the newest world headlines, newest first.
-    var seen = {}, candidates = [];
-    worldTopItems.forEach(function (s) {
-      if (s.country && !seen[s.country] && findCountry(s.country)) {
-        seen[s.country] = 1; candidates.push(s.country);
-      }
-    });
-    if (candidates.length) {
-      var pick = candidates[Math.floor(Math.random() * candidates.length)];
-      var f = findCountry(pick);
-      trackEvent("hook_explore", { country: pick, continent: f ? f.continent.slug : "" });
-      pendingHookExplore = false;
-      selectCountry(pick, true);
-      return true;
-    }
-    // Headline countries not resolvable yet: fall back to the busiest
-    // continent, which still visibly changes the panel to its headlines.
-    var best = null, bestN = -1;
-    continents.forEach(function (c) {
-      var n = continentStories(c);
-      if (n > bestN) { bestN = n; best = c; }
-    });
-    if (best) {
-      trackEvent("hook_explore", { continent: best.slug });
-      pendingHookExplore = false;
-      selectContinent(best.slug, true);
-      return true;
-    }
-    pendingHookExplore = true;
-    return false;
-  }
-  if (hookExplore) hookExplore.addEventListener("click", function () {
-    hideHook();
-    exploreFromHook();
-  });
-  // SMA-649: clicking the teaser headline does exactly what Explore does —
-  // exploreFromHook() fires the same hook_explore event for the teased
-  // country, so the funnel stays comparable with the button path.
-  if (hookTeaser) {
-    hookTeaser.addEventListener("click", function () {
-      hideHook();
-      exploreFromHook();
-    });
-    hookTeaser.addEventListener("keydown", function (e) {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        hideHook();
-        exploreFromHook();
-      }
-    });
-  }
-  if (hookDismiss) hookDismiss.addEventListener("click", function () {
-    trackEvent("hook_dismiss", {});
-    hideHook();
-  });
-  // SMA-625: search was topbar-only and effectively invisible — search_focus
-  // fired 1-2 times in 7d while select_country fired 27-29 times via map taps.
-  // Give cold visitors a second search entry point in the hook itself, where
-  // their attention already is: it scrolls the topbar into view and focuses
-  // the input (which fires the existing search_focus funnel event). The
-  // searchInput var is assigned later in this script; by click time it is set.
-  if (hookSearch) hookSearch.addEventListener("click", function () {
-    hideHook();
-    try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch (e) {}
-    if (typeof searchInput !== "undefined" && searchInput) searchInput.focus();
   });
 
   // SMA-835: server-rendered trending-countries strip (homepage only).
@@ -561,23 +429,16 @@
     window.addEventListener("pageshow", function (e) { if (e.persisted) ended = false; });
   })();
 
-  // SMA-589: the landing hook and the world headlines used to wait for the
-  // full boot chain (hierarchy + the 820KB countries geojson) inside
-  // Promise.all below. GA counts a session at page_view (fired immediately),
-  // but hook_shown only fired after both fetches resolved — so early
-  // bouncers (the Direct-channel pattern in SMA-588) never saw the hook and
-  // never entered its denominator: 5-7 hook_shown vs ~25 new users in 7d.
-  // Both are determinable/available synchronously: deep-link state is
-  // injected by the server (or visible in the pathname), first-visit state
-  // is the localStorage read above, and /api/top-headlines does not depend
-  // on the map geometry. Show/fire/load them now; the boot chain below
-  // re-checks via the same flags so nothing fires or loads twice.
-  // SMA-946: four hook iterations (SMA-600/618/649/867) never moved
-  // hook_explore off 0-1 per 7d while visitors self-navigate via the map.
-  // Removal test: the banner never renders and hook_shown never fires. All
-  // hook code stays — flip this to true to restore it.
-  var HOOK_BANNER_ENABLED = false; // SMA-946 removal test, window starts 2026-12-06
-  var hookShownFired = false;
+  // SMA-589: the world headlines used to wait for the full boot chain
+  // (hierarchy + the 820KB countries geojson) inside Promise.all below, so
+  // early bouncers never saw them. Deep-link state is injected by the
+  // server (or visible in the pathname) and /api/top-headlines does not
+  // depend on the map geometry, so load them now; the boot chain below
+  // re-checks via the same flag so nothing loads twice.
+  // SMA-946: the first-visit landing hook banner (SMA-561, iterated in
+  // SMA-600/618/649/867) never moved hook_explore off 0-1 per 7d while
+  // visitors self-navigated via the map; after a removal test it was
+  // deleted for good.
   var worldHeadlinesStarted = false;
   function startWorldHeadlinesOnce() {
     if (worldHeadlinesStarted) return;
@@ -586,14 +447,7 @@
   }
   var deepLinkBoot = !!(window.GNM_INITIAL_COUNTRY || window.GNM_INITIAL_REGION)
     || /^\/(country|region)\//.test(window.location.pathname || "/");
-  if (!deepLinkBoot) {
-    if (HOOK_BANNER_ENABLED && welcomeHook && !lastVisitTs) {
-      hookShownFired = true;
-      welcomeHook.classList.remove("hidden");
-      trackEvent("hook_shown", {});
-    }
-    startWorldHeadlinesOnce();
-  }
+  if (!deepLinkBoot) startWorldHeadlinesOnce();
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
@@ -684,7 +538,6 @@
 
   window.addEventListener("popstate", function (e) {
     if (!continents.length) return; // boot still routing from the pathname
-    hideHook();
     restoringPop = true;
     try {
       var st = e.state || {};
@@ -1198,8 +1051,6 @@
       .then(function (r) { return r.json(); })
       .then(function (items) {
         var hint = '<p class="hint hook">' + esc(tr("world_hint", "Fresh from local outlets worldwide — click a continent or region on the map to drill into local coverage.")) + "</p>";
-        worldTopItems = items; // SMA-600: trending pool for the hook CTA
-        populateHookTeaser(); // SMA-618: no-op until the hierarchy is in
         updateFreshBadge(items);
         renderStories("world", tr("top_now", "Top stories right now"),
           items.length ? tr("newest", "newest {t}", { t: relTime(items[0].published_at || items[0].fetched_at) }) : "",
@@ -1235,7 +1086,6 @@
     noteSelectionScroll();
     var c = findContinent(slug);
     if (!c) return;
-    hideHook(); // SMA-561
     active = { continent: slug, region: null, country: null };
     markActive();
     trackEvent("select_continent", { continent: slug });
@@ -1261,7 +1111,6 @@
     noteSelectionScroll();
     var r = findRegion(contSlug, slug);
     if (!r) return;
-    hideHook(); // SMA-561
     active = { continent: contSlug, region: slug, country: null };
     markActive();
     trackEvent("select_region", { region: slug });
@@ -1288,7 +1137,6 @@
     noteSelectionScroll();
     var f = findCountry(admin);
     if (!f) return;
-    hideHook(); // SMA-561
     active = { continent: f.continent.slug, region: f.region.slug, country: admin };
     markActive();
     trackEvent("select_country", { country: admin });
@@ -1854,22 +1702,6 @@
     // push new entries so Back steps through views.
     navBooted = true;
     if (navKey === null) navKey = "world";
-    // SMA-600: a hook Explore click that arrived before the map/hierarchy
-    // were ready was queued instead of dropped — run it now.
-    if (pendingHookExplore) exploreFromHook();
-    populateHookTeaser(); // SMA-618: hierarchy is in — teaser can resolve a country now
-    // SMA-561: first-visit landing hook. Cold visitors (no recorded visit)
-    // booting into the world view get the one-line value prop + Explore CTA.
-    // Deep-link landings arrive with context, so they skip the hook.
-    // SMA-589: normally already shown synchronously at script start (see
-    // hookShownFired above); this remains as the fallback path.
-    if (HOOK_BANNER_ENABLED && !initialCountry && !initialRegion && !lastVisitTs && welcomeHook && !hookShownFired) {
-      hookShownFired = true;
-      welcomeHook.classList.remove("hidden");
-      // SMA-582: impression event so the hook funnel (shown → explore/dismiss)
-      // has a denominator; previously only the two click events fired.
-      trackEvent("hook_shown", {});
-    }
     // SMA-657: deep-link landings never load world headlines, so
     // updateFreshBadge() never runs for them — fire return_visit here from a
     // lightweight top-headlines fetch (event only; SMA-851: the deep-link
