@@ -167,6 +167,9 @@ def crawl_all(continents=None):
                 url=feed["url"], name=feed["name"],
                 ok=error is None, item_count=len(items),
                 newest_entry_at=newest, error=error,
+                # SMA-1007: items with no usable pubDate, so /api/status can
+                # tell undated feeds from feeds with genuinely old items.
+                undated_count=sum(1 for i in items if not i.get("published_at")),
             )
         except Exception:
             log.exception("feed health record failed for %s", feed["url"])
