@@ -59,7 +59,8 @@ CREATE TABLE IF NOT EXISTS feed_health (
     last_success TEXT,
     last_item_count INTEGER,
     newest_entry_at TEXT,
-    last_error TEXT
+    last_error TEXT,
+    undated_item_count INTEGER
 );
 """
 
@@ -217,6 +218,7 @@ def init_db():
             _migrate(conn)
             conn.executescript(INDEXES)
             conn.executescript(FEED_HEALTH_SCHEMA)
+            _migrate_feed_health(conn)
             conn.executescript(FAILED_SEARCH_SCHEMA)
             conn.executescript(TRANSLATION_SCHEMA)
             _migrate_translations(conn)
@@ -1282,7 +1284,17 @@ def _migrate_translations(conn):
 
 # --- Feed health (SMA-692) ---------------------------------------------------
 
-def record_feed_health(url, name, ok, item_count, newest_entry_at, error):
+def _migrate_feed_health(conn):
+    """SMA-1007: per-feed count of undated items (no usable pubDate), so
+    /api/status can tell undated feeds from feeds with genuinely old items.
+    Pre-existing rows stay NULL until their next crawl."""
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(feed_health)")}
+    if "undated_item_count" not in cols:
+        conn.execute("ALTER TABLE feed_health ADD COLUMN undated_item_count INTEGER")
+
+
+def record_feed_health(url, name, ok, item_count, newest_entry_at, error,
+                       undated_count=None):
     """Upsert one feed's health row after a crawl attempt."""
     now = utcnow_iso()
     with _lock:
@@ -1291,8 +1303,8 @@ def record_feed_health(url, name, ok, item_count, newest_entry_at, error):
             conn.execute(
                 """INSERT INTO feed_health
                        (url, name, last_attempt, last_success, last_item_count,
-                        newest_entry_at, last_error)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)
+                        newest_entry_at, last_error, undated_item_count)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(url) DO UPDATE SET
                        name = excluded.name,
                        last_attempt = excluded.last_attempt,
@@ -1301,9 +1313,10 @@ def record_feed_health(url, name, ok, item_count, newest_entry_at, error):
                                            ELSE feed_health.last_success END,
                        last_item_count = excluded.last_item_count,
                        newest_entry_at = excluded.newest_entry_at,
-                       last_error = excluded.last_error""",
+                       last_error = excluded.last_error,
+                       undated_item_count = excluded.undated_item_count""",
                 (url, name, now, now if ok else None, item_count,
-                 newest_entry_at, error),
+                 newest_entry_at, error, undated_count),
             )
             conn.commit()
         finally:
@@ -1340,7 +1353,7 @@ def get_feed_health():
         try:
             cur = conn.execute(
                 "SELECT url, name, last_attempt, last_success, last_item_count,"
-                " newest_entry_at, last_error FROM feed_health"
+                " newest_entry_at, last_error, undated_item_count FROM feed_health"
                 " ORDER BY (last_success IS NULL) DESC, newest_entry_at ASC"
             )
             return [dict(r) for r in cur.fetchall()]

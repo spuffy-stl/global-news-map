@@ -1443,8 +1443,52 @@ def get_status():
                 < (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
             ),
             "feeds": health,
+            "content_age": _content_age(health),
         },
         **extra,
+    }
+
+
+CONTENT_AGE_HOURS = 48
+
+
+def _content_age(health, now=None):
+    """SMA-1007: content freshness, separate from fetch success. Among
+    feeds whose last fetch succeeded: `old` lists feeds whose newest dated
+    item is older than 48h; `undated` lists feeds whose items are mostly
+    undated (no usable pubDate, or no dated item at all), so a stuck
+    newest_entry_at there means missing dates, not a frozen feed. A feed
+    is in at most one list; failing feeds belong to ok/last_error."""
+    now = now or datetime.now(timezone.utc)
+
+    def age_h(iso):
+        try:
+            dt = datetime.fromisoformat(iso)
+        except (TypeError, ValueError):
+            return None
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return round((now - dt).total_seconds() / 3600)
+
+    old, undated = [], []
+    for h in health:
+        if h.get("last_error") is not None or not h.get("last_success"):
+            continue
+        items = h.get("last_item_count") or 0
+        n_undated = h.get("undated_item_count")
+        newest = age_h(h.get("newest_entry_at"))
+        if newest is None or (n_undated is not None and n_undated * 2 > items):
+            undated.append({"name": h.get("name"), "undated": n_undated,
+                            "items": items, "newest_age_h": newest})
+        elif newest > CONTENT_AGE_HOURS:
+            old.append({"name": h.get("name"), "age_h": newest})
+    old.sort(key=lambda f: -f["age_h"])
+    return {
+        "threshold_hours": CONTENT_AGE_HOURS,
+        "old_count": len(old),
+        "old": old,
+        "undated_count": len(undated),
+        "undated": undated,
     }
 
 
