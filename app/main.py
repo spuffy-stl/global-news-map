@@ -1509,11 +1509,15 @@ async def post_event(request: Request):
 
 
 @app.get("/api/analytics/sessions")
-def get_analytics_sessions(limit: int = Query(25, ge=1, le=100)):
+def get_analytics_sessions(limit: int = Query(25, ge=1, le=100),
+                           human: bool = Query(False)):
     """SMA-816: last N sessions as ordered event sequences + stage reach.
-    Read by analytics/sessions_report.py."""
+    Read by analytics/sessions_report.py. SMA-918: every session carries a
+    bot_like flag; ?human=1 returns the last N human-like sessions instead
+    (default shape and selection unchanged)."""
     return JSONResponse(
-        sessions.get_sessions(limit), headers={"Cache-Control": "no-store"}
+        sessions.get_sessions(limit, human_only=human),
+        headers={"Cache-Control": "no-store"},
     )
 
 

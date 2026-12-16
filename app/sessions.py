@@ -194,6 +194,98 @@ STAGES = [
 ]
 
 
+# SMA-918: bot-like session flag. The log over-counted sessions 2.5-10x vs GA
+# (SMA-889, Nov 29: 49 log starts vs 5 GA sessions); the excess was thin
+# (<10s), rigid and click-free. Computed from the stored events only — no
+# UA/IP is collected. A session is bot-like when it lasted under
+# BOT_MAX_DURATION_MS (first to last event) AND has no interaction.
+BOT_MAX_DURATION_MS = 10_000
+
+# Events that only a visitor's action fires. Everything else (session_start,
+# page_load, session_end, stories_shown, hook_shown, follow_strip_shown,
+# return_visit) fires on its own during a page load or unload. search_focus
+# is excluded: it is a focus, not a completed search.
+INTERACTION_EVENTS = frozenset({
+    "click_story",
+    "select_world", "select_continent",
+    "search_country", "search_story", "search_no_results",
+    "share_country",
+    "hook_explore", "hook_dismiss",
+    "return_badge_click", "reset_zoom",
+    "trending_click", "world_list_cta_click",
+    "follow_country", "unfollow_country", "follow_strip_click",
+})
+# select_country / select_region are interactions EXCEPT the one boot fires
+# on a deep-link landing (/country/<slug>, /region/<slug>), which is
+# indistinguishable from a tap in the event itself — see _boot_selects.
+DEEP_LINK_SELECTS = {"select_country": "/country/", "select_region": "/region/"}
+LOAD_EVENTS = ("session_start", "page_load")
+
+
+def _slug(name):
+    """Mirror of app.js countrySlug()."""
+    return re.sub(r"[^a-z0-9]+", "-", str(name).lower()).strip("-")
+
+
+def _select_path(event):
+    props = event.get("props") or {}
+    if event["event"] == "select_country" and props.get("country"):
+        return "/country/" + _slug(props["country"])
+    if event["event"] == "select_region" and props.get("region"):
+        return "/region/" + props["region"]
+    return None
+
+
+def _boot_selects(events):
+    """Indexes of select_country/select_region events fired by deep-link
+    boot routing rather than by the visitor. Each page load
+    (session_start/page_load) on /country/<slug> or /region/<slug> fires one
+    selection for that place; the first matching selection is attributed
+    to it. When the load event never arrived (missing session_start), the
+    earliest path any event carries (usually session_end's) stands in for
+    the landing path."""
+    paths = [(e.get("props") or {}).get("path") for e in events
+             if e["event"] in LOAD_EVENTS]
+    if not paths:
+        paths = [next((p for p in ((e.get("props") or {}).get("path")
+                                   for e in events) if p), None)]
+    boot = set()
+    for path in paths:
+        if not path or not path.startswith(tuple(DEEP_LINK_SELECTS.values())):
+            continue
+        for i, e in enumerate(events):
+            if i not in boot and e["event"] in DEEP_LINK_SELECTS and _select_path(e) == path:
+                boot.add(i)
+                break
+    return boot
+
+
+def classify_session(events):
+    """SMA-918: bot-like vs human-like for one session's ordered events.
+
+    Returns {"bot_like", "duration_ms", "interactions", "has_start",
+    "has_end"}. Duration is first to last stored event (server receive
+    time), so a session missing session_start or session_end is measured
+    over the events that did arrive — a lone session_end is 0ms. Missing
+    bounds never decide the class on their own; they are reported so the
+    sessions can be counted separately."""
+    names = [e["event"] for e in events]
+    duration = (events[-1]["ts"] - events[0]["ts"]) if events else 0
+    boot = _boot_selects(events)
+    interactions = sum(
+        1 for i, e in enumerate(events)
+        if e["event"] in INTERACTION_EVENTS
+        or (e["event"] in DEEP_LINK_SELECTS and i not in boot)
+    )
+    return {
+        "bot_like": duration < BOT_MAX_DURATION_MS and interactions == 0,
+        "duration_ms": duration,
+        "interactions": interactions,
+        "has_start": "session_start" in names,
+        "has_end": "session_end" in names,
+    }
+
+
 def country_engagement(days=7):
     """SMA-835: country ADMIN name -> number of distinct sessions that
     selected it (select_country) in the last `days` days. The session log
@@ -222,37 +314,76 @@ def country_engagement(days=7):
     return {country: len(sids) for country, sids in seen.items()}
 
 
-def get_sessions(limit=25):
+HUMAN_SCAN_MAX = 1000  # sessions examined at most to fill a human-only page
+
+
+def _load_sessions(conn, limit, offset=0):
+    """Sessions [offset, offset+limit) by latest activity, most recent
+    first, each with all of its stored events in order."""
+    sids = [
+        r["session_id"] for r in conn.execute(
+            "SELECT session_id, MAX(ts) AS last_ts FROM session_events"
+            " GROUP BY session_id ORDER BY last_ts DESC, session_id LIMIT ? OFFSET ?",
+            (limit, offset),
+        )
+    ]
+    events = {sid: [] for sid in sids}
+    if sids:
+        marks = ",".join("?" * len(sids))
+        rows = conn.execute(
+            "SELECT session_id, ts, event, props FROM session_events"
+            " WHERE session_id IN ({}) ORDER BY ts, id".format(marks),
+            sids,
+        ).fetchall()
+        for r in rows:
+            events[r["session_id"]].append({
+                "ts": r["ts"],
+                "event": r["event"],
+                "props": json.loads(r["props"] or "{}"),
+            })
+    return [{"session_id": sid, "events": events[sid]} for sid in sids]
+
+
+def get_sessions(limit=25, human_only=False):
     """Last `limit` sessions (by latest activity, most recent first), each
-    with its events in order, plus stage reach over that window."""
+    with its events in order and its SMA-918 classification
+    (classify_session fields), plus stage reach over the returned sessions.
+
+    human_only: skip bot-like sessions and keep scanning older ones (up to
+    HUMAN_SCAN_MAX) until `limit` human-like sessions are found. The
+    summary's scanned/human_like/bot_like/missing_* counts cover every
+    session examined, so the excluded volume stays visible."""
+    scanned = []
     with _lock:
         conn = _connect()
         try:
-            sids = [
-                r["session_id"] for r in conn.execute(
-                    "SELECT session_id, MAX(ts) AS last_ts FROM session_events"
-                    " GROUP BY session_id ORDER BY last_ts DESC LIMIT ?",
-                    (limit,),
-                )
-            ]
-            events = {sid: [] for sid in sids}
-            if sids:
-                marks = ",".join("?" * len(sids))
-                rows = conn.execute(
-                    "SELECT session_id, ts, event, props FROM session_events"
-                    " WHERE session_id IN ({}) ORDER BY ts, id".format(marks),
-                    sids,
-                ).fetchall()
-                for r in rows:
-                    events[r["session_id"]].append({
-                        "ts": r["ts"],
-                        "event": r["event"],
-                        "props": json.loads(r["props"] or "{}"),
-                    })
+            if not human_only:
+                scanned = _load_sessions(conn, limit)
+            else:
+                batch = max(limit, 50)
+                while len(scanned) < HUMAN_SCAN_MAX:
+                    page = _load_sessions(
+                        conn, min(batch, HUMAN_SCAN_MAX - len(scanned)), len(scanned))
+                    for s in page:
+                        s.update(classify_session(s["events"]))
+                    scanned.extend(page)
+                    if len(page) < batch or sum(
+                            1 for s in scanned if not s["bot_like"]) >= limit:
+                        break
         finally:
             conn.close()
 
-    sessions = [{"session_id": sid, "events": events[sid]} for sid in sids]
+    for s in scanned:
+        if "bot_like" not in s:
+            s.update(classify_session(s["events"]))
+    if human_only:
+        sessions = [s for s in scanned if not s["bot_like"]][:limit]
+        if len(sessions) == limit:
+            # Count only the window the page covers (newest through the
+            # oldest returned session), not the rest of the last batch.
+            scanned = scanned[:scanned.index(sessions[-1]) + 1]
+    else:
+        sessions = scanned
     summary = {"sessions": len(sessions)}
     for stage, names in STAGES:
         summary[stage] = sum(
@@ -267,4 +398,12 @@ def get_sessions(limit=25):
         1 for s in started if any(e["event"] == "click_story" for e in s["events"])
     )
     summary["start_to_click"] = round(clicked / len(started), 3) if started else None
+    # SMA-918: classification over every session examined (equal to the
+    # returned sessions unless human_only skipped bot-like ones).
+    summary["filter"] = "human" if human_only else "all"
+    summary["scanned"] = len(scanned)
+    summary["human_like"] = sum(1 for s in scanned if not s["bot_like"])
+    summary["bot_like"] = sum(1 for s in scanned if s["bot_like"])
+    summary["missing_start"] = sum(1 for s in scanned if not s["has_start"])
+    summary["missing_end"] = sum(1 for s in scanned if not s["has_end"])
     return {"sessions": sessions, "summary": summary}
