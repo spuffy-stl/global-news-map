@@ -948,8 +948,17 @@ continents:
               # SMA-937 (2026-12-03): NNA (https://www.nna-leb.gov.lb/en/rss) removed.
               # Cloudflare challenges the prod IP (never succeeded), and the feed is
               # frozen off-VM anyway (newest item 2026-09-21; SMA-910).
-              - name: LBCI
-                url: https://www.lbcgroup.tv/Rss/latest-news/en
+              # SMA-1015 (2026-12-16): LBCI
+              # (https://www.lbcgroup.tv/Rss/latest-news/en) replaced.
+              # Prod gets "403 Forbidden" from its Cloudflare edge since Dec 16
+              # (last success 2026-12-15 23:00 UTC; curl from the VM with a
+              # browser UA also 403s, and it 403s off-VM too). Naharnet's
+              # Lebanon feed is the closest fit: Beirut English-language general
+              # news, not on Cloudflare, and the VM's app fetcher reads it 200
+              # (valid Atom, 10 items, newest under 1h old). L'Orient Today is
+              # Cloudflare-challenged from the VM.
+              - name: Naharnet
+                url: https://www.naharnet.com/tags/lebanon/en/feed.atom
                 lang: en
           - name: Syria
             sources:
