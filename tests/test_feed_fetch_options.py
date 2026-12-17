@@ -95,6 +95,15 @@ class FeedFetchOptionsTest(unittest.TestCase):
         self.assertEqual(by_country["Angola"], "https://opais.ao/feed/")
         self.assertEqual(by_country["Mozambique"], "https://opais.co.mz/feed/")
 
+    def test_angola_second_source_is_expansao(self):
+        # SMA-1018: Correio Kianda went behind a JS bot-challenge.
+        angola = [f for f in config.iter_feeds()
+                  if any(s["country"] == "Angola" for s in f["subscribers"])]
+        urls = {f["url"] for f in angola}
+        self.assertIn("https://www.expansao.co.ao/rss", urls)
+        self.assertNotIn("https://correiokianda.info/feed/", urls)
+        self.assertGreaterEqual(len(angola), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

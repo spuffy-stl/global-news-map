@@ -808,8 +808,12 @@ continents:
               - name: O País
                 url: https://opais.ao/feed/
                 lang: pt
-              - name: Correio Kianda
-                url: https://correiokianda.info/feed/
+              # SMA-1018 (2026-12-17): Correio Kianda (correiokianda.info/feed/)
+              # went behind a JS bot-challenge ("One moment, please..." HTML,
+              # HTTP 200) — prod "unparseable feed" since 2026-12-16; off-VM it
+              # served the challenge on 4 of 6 fetches. Replaced with Expansão.
+              - name: Expansão
+                url: https://www.expansao.co.ao/rss
                 lang: pt
           - name: Zambia
             sources:
