@@ -880,6 +880,11 @@ continents:
               - name: The Namibian
                 url: https://www.namibian.com.na/feed/
                 lang: en
+              # SMA-1022 (2026-12-18): The Namibian (sole source) 403s from prod;
+              # Windhoek Observer added as second source so Namibia stays live.
+              - name: Windhoek Observer
+                url: https://observer24.com.na/feed/
+                lang: en
           - name: Botswana
             sources:
               # SMA-937 (2026-12-03): Sunday Standard (https://www.sundaystandard.info/feed/)
