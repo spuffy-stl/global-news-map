@@ -439,6 +439,21 @@ p.hint.hook {
   }
   .marker .label { font-size: 10px; }
   .updated { display: none; }
+  /* SMA-1010: the SMA-566 link cue is hover-only and touch has no hover, so
+     on mobile the headline read as plain text and click_story/session ran
+     about half of desktop's. Show the cue at rest, make the CTA a real 44px
+     full-width button (SMA-526 standard), and give the card a pressed state. */
+  .story h3 a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+  .story-cta a {
+    display: flex; justify-content: center; min-height: 44px;
+    padding: 8px 14px; border-radius: 10px;
+    background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35);
+  }
+  .story:active {
+    border-color: rgba(56, 189, 248, 0.55);
+    background: linear-gradient(180deg, var(--card), var(--card-2));
+  }
+  .story:active .story-cta a { background: rgba(56, 189, 248, 0.22); }
 }
 
 /* Popular countries link strip (SMA-550) ----------------------------------
