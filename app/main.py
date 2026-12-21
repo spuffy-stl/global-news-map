@@ -644,8 +644,34 @@ def _trending_strip(lang=i18n.DEFAULT_LANG):
     )
 
 
+_HOME_TTL_S = 300
+_home_cache = {}
+_home_lock = threading.Lock()
+
+
 @app.get("/")
 def index(request: Request):
+    # SMA-1033: the render is ~90% SQLite (top headlines + country counts,
+    # ~95ms in the prod container) for a page that only changes per crawl
+    # (every 6h), so serve it from a short in-process cache. Keyed on every
+    # input the HTML varies by: visitor language, the switcher preference
+    # cookie (selected <option>) and the client kind (localize() gives bots
+    # cached translations only and paces indexers). All three are bounded.
+    lang = _request_lang(request)
+    pref = i18n.normalize(request.cookies.get(i18n.COOKIE_NAME))
+    key = (lang, pref, i18n.client_class(_ua(request))[0])
+    now = time.monotonic()
+    with _home_lock:
+        hit = _home_cache.get(key)
+    if hit is not None and now - hit[0] < _HOME_TTL_S:
+        return _html(hit[1], lang)
+    page = _render_index(request, lang)
+    with _home_lock:
+        _home_cache[key] = (now, page)
+    return _html(page, lang)
+
+
+def _render_index(request, lang):
     # SMA-665: the homepage was a pure JS shell (6,851 bytes, zero story
     # content) while country pages server-render their headlines (SMA-399).
     # SMA-687: that SSR lived inside <noscript>, which Googlebot largely
@@ -653,7 +679,6 @@ def index(request: Request):
     # render as real markup inside #stories (see _app_page), identical in
     # structure to the client cards; renderStories() replaces them on the
     # first fetch, and setLoadingHint() keeps them on screen until then.
-    lang = _request_lang(request)
     try:
         items = db.get_top_headlines(15)
     except Exception:
@@ -701,7 +726,7 @@ def index(request: Request):
         '<section class="map-col">\n    ' + _trending_strip(lang),
         1,
     )
-    return _html(page, lang)
+    return page
 
 
 @app.get("/sitemap.xml")
