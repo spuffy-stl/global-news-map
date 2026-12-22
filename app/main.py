@@ -300,6 +300,34 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Global News Map", lifespan=lifespan)
 
+
+class HeadAsGetMiddleware:
+    """SMA-1036: FastAPI's @app.get routes accept GET only, so HEAD (uptime
+    checks, link checkers, some crawlers) got 405 on every public page and
+    API. Serve HEAD as the GET it mirrors — same status and headers, body
+    dropped. POST-only routes still answer 405 (there is no GET to run).
+    Handlers can tell via request.scope.get(HEAD_SCOPE_KEY) and skip
+    side effects that only make sense for a real read."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "HEAD":
+            return await self.app(scope, receive, send)
+
+        async def send_without_body(message):
+            if message["type"] == "http.response.body":
+                message = {**message, "body": b""}
+            await send(message)
+
+        await self.app({**scope, "method": "GET", HEAD_SCOPE_KEY: True},
+                       receive, send_without_body)
+
+
+HEAD_SCOPE_KEY = "gnm.head_request"
+app.add_middleware(HeadAsGetMiddleware)
+
 STATIC_DIR = os.path.join(config.APP_DIR, "static")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
@@ -1416,13 +1444,15 @@ def search(q: str = Query("", max_length=80), limit: int = Query(8, ge=1, le=20)
     if len(q) < 2:
         return []
     results = db.search_headlines(q, limit)
-    if not results and not is_url_like(q):
+    is_head = request is not None and request.scope.get(HEAD_SCOPE_KEY)
+    if not results and not is_url_like(q) and not is_head:
         # SMA-714: record the dead-end term for the daily-loop readout
         # (GA's search_no_results carries no readable query text).
         # SMA-795: URL-like queries are excluded — they are pastes, not
         # failed terms, and would pollute the aggregate.
         # SMA-956: only zero-result searches count; near-match fallbacks
         # (SMA-893/917) return stories, so they are no longer dead ends.
+        # SMA-1036: a HEAD probe is not a visitor's search — not recorded.
         db.record_failed_search(q)
     lang = _api_lang(lang)
     return i18n.localize(results, lang, _ua(request)) if lang else results
