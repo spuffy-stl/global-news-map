@@ -908,6 +908,11 @@ continents:
               - name: Times of Eswatini
                 url: https://times.co.sz/feed/
                 lang: en
+              # SMA-1041 (2026-12-23): second Eswatini source. Times of Eswatini was
+              # the sole source and read-timed-out from prod (and off-VM) today.
+              - name: Eswatini Observer
+                url: https://www.eswatiniobserver.com/feed/
+                lang: en
   - slug: middle-east
     name: Middle East
     lat: 25
