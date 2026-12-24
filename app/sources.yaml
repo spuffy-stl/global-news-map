@@ -928,10 +928,12 @@ continents:
               - name: Jerusalem Post
                 url: https://www.jpost.com/rss/rssfeedsfrontpage.aspx
                 lang: en
-              - name: Times of Israel
-                # SMA-702: www.timesofisrael.com 403s the prod IP; same feed via the publisher's FeedBurner.
-                url: https://feeds.feedburner.com/TheTimesOfIsrael
-                lang: en
+              # SMA-1042 (2026-12-24): Times of Israel
+              # (https://feeds.feedburner.com/TheTimesOfIsrael) removed. The
+              # FeedBurner mirror (SMA-702) still fetches 200 but froze: newest
+              # item 2026-12-17 23:43 UTC (158h old on Dec 24). The direct
+              # www.timesofisrael.com/feed is a Cloudflare 403 from prod. Re-add
+              # if a fresh feed appears.
               # SMA-1005 (2026-12-13): Arutz Sheva
               # (https://www.israelnationalnews.com/Rss.aspx?act=.1) replaced.
               # Prod gets "403 Forbidden" since Dec 12 (last success 2026-12-12
