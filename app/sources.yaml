@@ -1156,6 +1156,7 @@ continents:
             sources:
               - name: Yonhap
                 url: https://www.yna.co.kr/rss/news.xml
+                lang: ko
               - name: Korea Herald
                 url: https://www.koreaherald.com/rss/newsAll
                 lang: en
