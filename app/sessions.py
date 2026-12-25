@@ -52,6 +52,7 @@ EVENTS = frozenset({
     "search_focus", "search_country", "search_story", "search_no_results",
     "share_country",
     "share_story",  # SMA-1051: per-story share (card + /story/<id> page)
+    "expand_summary",  # SMA-1050: country-card summary expander (expand only)
     "hook_shown", "hook_explore", "hook_dismiss",
     "return_visit", "return_badge_click",
     "reset_zoom",
@@ -193,6 +194,7 @@ STAGES = [
     ("click_story", ("click_story",)),
     ("share_country", ("share_country",)),
     ("share_story", ("share_story",)),  # SMA-1051
+    ("expand_summary", ("expand_summary",)),  # SMA-1050
     ("session_end", ("session_end",)),
 ]
 
@@ -214,6 +216,7 @@ INTERACTION_EVENTS = frozenset({
     "select_world", "select_continent",
     "search_country", "search_story", "search_no_results",
     "share_country", "share_story",
+    "expand_summary",  # SMA-1050
     "hook_explore", "hook_dismiss",
     "return_badge_click", "reset_zoom",
     "trending_click", "world_list_cta_click",

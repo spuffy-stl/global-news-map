@@ -1048,6 +1048,28 @@
       '" data-share-country="' + esc(s.country || "") + '">' + esc(tr("share", "↗ Share")) + "</button>";
   }
 
+  // SMA-1050: mirror of _usable_summary() / _summary_expander() in
+  // app/main.py. Country cards get a collapsed "Summary" toggle instead of
+  // the clamped summary line; no toggle at all without a usable summary
+  // (missing, blank, or the headline repeated).
+  function usableSummary(s) {
+    var sum = (s.summary || "").trim();
+    function norm(v) { return (v || "").split(/\s+/).join(" ").trim().toLowerCase(); }
+    if (!sum || norm(sum) === norm(s.title) || norm(sum) === norm(s.title_translated)) return "";
+    return sum;
+  }
+  var summarySeq = 0;
+  function summaryExpanderHTML(s) {
+    var sum = usableSummary(s);
+    if (!sum) return "";
+    var rid = s.id != null ? "sum-" + s.id : "sum-j" + (++summarySeq);
+    return '<button type="button" class="story-expand" data-expand-summary aria-expanded="false" aria-controls="' +
+      esc(rid) + '" data-expand-country="' + esc(s.country || "") + '">' +
+      '<span class="story-expand-label">' + esc(tr("summary_toggle", "Summary")) + "</span>" +
+      '<span class="story-expand-chevron" aria-hidden="true"></span></button>' +
+      '<p class="story-expand-body" id="' + esc(rid) + '" hidden>' + esc(sum) + "</p>";
+  }
+
   function storyCard(s, level) {
     var pub = s.published_at ? relTime(s.published_at) : relTime(s.fetched_at);
     var favicon = "";
@@ -1070,7 +1092,8 @@
           (s.title_translated ? ' title="' + esc(tr("original", "Original") + ": " + s.title) + '"' : "") +
           ">" + esc(s.title_translated || s.title) + "</a></h3>" +
         (s.title_translated ? origTitleHTML(s) : "") +
-        (s.summary ? "<p>" + esc(s.summary) + "</p>" : "") +
+        (level === "country" ? summaryExpanderHTML(s)
+          : (s.summary ? "<p>" + esc(s.summary) + "</p>" : "")) +
         // SMA-566 (content lever): explicit full-width CTA naming the
         // destination source.
         '<div class="story-cta"><a href="' + esc(s.url) + '" target="_blank" rel="noopener">' +
@@ -1369,6 +1392,29 @@
     var b = e.target && e.target.closest ? e.target.closest("[data-share-id]") : null;
     if (!b || !storiesEl.contains(b)) return;
     shareStory(b);
+  });
+
+  // SMA-1050: country-card summary expander. A <button>, so the SMA-566
+  // whole-card handler and the link click_story handler both ignore it —
+  // expanding never opens the story. Delegated (cards are re-rendered, and
+  // SSR cards work once this script loads); expand_summary fires on expand
+  // only, never on collapse.
+  storiesEl.addEventListener("click", function (e) {
+    var b = e.target && e.target.closest ? e.target.closest("[data-expand-summary]") : null;
+    if (!b || !storiesEl.contains(b)) return;
+    var body = document.getElementById(b.getAttribute("aria-controls") || "");
+    if (!body) return;
+    var open = b.getAttribute("aria-expanded") !== "true";
+    b.setAttribute("aria-expanded", open ? "true" : "false");
+    body.hidden = !open;
+    if (!open) return;
+    var art = b.closest("article.story");
+    var link = art ? art.querySelector("h3 a") : null;
+    trackEvent("expand_summary", {
+      level: "country",
+      source: art ? art.getAttribute("data-source") || "" : "",
+      country: b.getAttribute("data-expand-country") || "",
+    }, { story: link && link.href ? link.href : "" });
   });
 
   // SMA-849: world list-end CTA. With the map ready the view switches in

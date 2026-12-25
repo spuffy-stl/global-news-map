@@ -98,6 +98,7 @@ STRINGS = {
         "trending_countries": "🔥 Trending countries",
         "share": "↗ Share",
         "copied": "✓ Copied",
+        "summary_toggle": "Summary",  # SMA-1050: country-card summary expander
         "select_hint": "Select a region on the map to see its top headlines.",
         "read_full": "Read the full story",
         "read_full_at": "Read the full story at {source}",
@@ -134,6 +135,7 @@ STRINGS = {
         "top_now": "Noticias principales ahora",
         "share": "↗ Compartir",
         "copied": "✓ Copiado",
+        "summary_toggle": "Resumen",  # SMA-1050: country-card summary expander
         "select_hint": "Selecciona una región en el mapa para ver sus titulares principales.",
         "read_full": "Leer la noticia completa",
         "read_full_at": "Leer la noticia completa en {source}",
@@ -170,6 +172,7 @@ STRINGS = {
         "top_now": "À la une en ce moment",
         "share": "↗ Partager",
         "copied": "✓ Copié",
+        "summary_toggle": "Résumé",  # SMA-1050: country-card summary expander
         "select_hint": "Sélectionnez une région sur la carte pour voir ses principaux titres.",
         "read_full": "Lire l’article complet",
         "read_full_at": "Lire l’article complet sur {source}",
@@ -206,6 +209,7 @@ STRINGS = {
         "top_now": "Top-Meldungen gerade jetzt",
         "share": "↗ Teilen",
         "copied": "✓ Kopiert",
+        "summary_toggle": "Zusammenfassung",  # SMA-1050: country-card summary expander
         "select_hint": "Wähle eine Region auf der Karte, um ihre Top-Schlagzeilen zu sehen.",
         "read_full": "Ganzen Artikel lesen",
         "read_full_at": "Ganzen Artikel bei {source} lesen",
@@ -242,6 +246,7 @@ STRINGS = {
         "top_now": "Principais notícias agora",
         "share": "↗ Compartilhar",
         "copied": "✓ Copiado",
+        "summary_toggle": "Resumo",  # SMA-1050: country-card summary expander
         "select_hint": "Selecione uma região no mapa para ver as principais manchetes.",
         "read_full": "Ler a notícia completa",
         "read_full_at": "Ler a notícia completa em {source}",
@@ -278,6 +283,7 @@ STRINGS = {
         "top_now": "Notizie principali adesso",
         "share": "↗ Condividi",
         "copied": "✓ Copiato",
+        "summary_toggle": "Riepilogo",  # SMA-1050: country-card summary expander
         "select_hint": "Seleziona una regione sulla mappa per vederne i titoli principali.",
         "read_full": "Leggi l’articolo completo",
         "read_full_at": "Leggi l’articolo completo su {source}",
@@ -314,6 +320,7 @@ STRINGS = {
         "top_now": "أهم الأخبار الآن",
         "share": "↗ مشاركة",
         "copied": "✓ تم النسخ",
+        "summary_toggle": "ملخص",  # SMA-1050: country-card summary expander
         "select_hint": "اختر منطقة على الخريطة لعرض أهم عناوينها.",
         "read_full": "اقرأ الخبر كاملًا",
         "read_full_at": "اقرأ الخبر كاملًا على {source}",
@@ -350,6 +357,7 @@ STRINGS = {
         "top_now": "Главные новости сейчас",
         "share": "↗ Поделиться",
         "copied": "✓ Скопировано",
+        "summary_toggle": "Кратко",  # SMA-1050: country-card summary expander
         "select_hint": "Выберите регион на карте, чтобы увидеть главные заголовки.",
         "read_full": "Читать полностью",
         "read_full_at": "Читать полностью на {source}",
@@ -386,6 +394,7 @@ STRINGS = {
         "top_now": "此刻热门新闻",
         "share": "↗ 分享",
         "copied": "✓ 已复制",
+        "summary_toggle": "摘要",  # SMA-1050: country-card summary expander
         "select_hint": "在地图上选择一个地区，查看其热门头条。",
         "read_full": "阅读全文",
         "read_full_at": "在 {source} 阅读全文",
@@ -422,6 +431,7 @@ STRINGS = {
         "top_now": "今のトップニュース",
         "share": "↗ 共有",
         "copied": "✓ コピーしました",
+        "summary_toggle": "要約",  # SMA-1050: country-card summary expander
         "select_hint": "地図上の地域を選ぶと、その地域のトップ見出しが表示されます。",
         "read_full": "記事全文を読む",
         "read_full_at": "{source} で記事全文を読む",
@@ -459,6 +469,7 @@ STRINGS = {
         "trending_countries": "🔥 화제의 국가",
         "share": "↗ 공유",
         "copied": "✓ 복사됨",
+        "summary_toggle": "요약",  # SMA-1050: country-card summary expander
         "select_hint": "지도에서 지역을 선택하면 주요 헤드라인을 볼 수 있습니다.",
         "read_full": "기사 전문 보기",
         "read_full_at": "{source}에서 기사 전문 보기",
@@ -495,6 +506,7 @@ STRINGS = {
         "top_now": "अभी की मुख्य ख़बरें",
         "share": "↗ साझा करें",
         "copied": "✓ कॉपी हो गया",
+        "summary_toggle": "सारांश",  # SMA-1050: country-card summary expander
         "select_hint": "मुख्य सुर्खियाँ देखने के लिए मानचित्र पर कोई क्षेत्र चुनें।",
         "read_full": "पूरी ख़बर पढ़ें",
         "read_full_at": "{source} पर पूरी ख़बर पढ़ें",
@@ -531,6 +543,7 @@ STRINGS = {
         "top_now": "Şu anda öne çıkan haberler",
         "share": "↗ Paylaş",
         "copied": "✓ Kopyalandı",
+        "summary_toggle": "Özet",  # SMA-1050: country-card summary expander
         "select_hint": "Öne çıkan manşetleri görmek için haritada bir bölge seçin.",
         "read_full": "Haberin tamamını oku",
         "read_full_at": "Haberin tamamını {source} sitesinde oku",
