@@ -37,6 +37,10 @@ _FEED_INDEX = {}
 #                        past the DNS TTL for hosts that round-robin between a
 #                        reachable and an unreachable IP, so a retry re-resolves
 FEED_FETCH_OPTIONS = ("user_agent", "stdlib_tls", "timeout", "attempts", "retry_delay")
+# SMA-1042: optional per-source `cadence:` (only "weekly" so far) — how often
+# the outlet publishes. Copied onto the feed index entry so /api/status can
+# tell a weekly's normal between-issue quiet from a frozen feed.
+FEED_CADENCE_KEY = "cadence"
 # SMA-950: optional per-source `lang:` (an i18n.LANGUAGES code) — the
 # outlet's publishing language, seeded into db.source_languages at startup
 # so same-language readers skip the translation provider from day one.
@@ -66,6 +70,8 @@ def _build_indexes():
                     for key in FEED_FETCH_OPTIONS:
                         if key in src:
                             entry[key] = src[key]
+                    if FEED_CADENCE_KEY in src:
+                        entry[FEED_CADENCE_KEY] = src[FEED_CADENCE_KEY]
                     entry["subscribers"].append(
                         {
                             "continent": cont["slug"],

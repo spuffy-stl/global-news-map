@@ -1462,6 +1462,7 @@ def search(q: str = Query("", max_length=80), limit: int = Query(8, ge=1, le=20)
 def get_status():
     st = db.get_status()
     health = db.get_feed_health()
+    cadences = _feed_cadences()
     extra = {}
     if config.TRANSLATION_ENABLED:
         # SMA-829: month-to-date provider characters vs the spend ceiling.
@@ -1482,6 +1483,8 @@ def get_status():
         # ever-succeeded count overstated health), and `stale` counts
         # feeds fetching fine but frozen (newest entry older than the
         # 7-day fallback window; undated feeds are not counted stale).
+        # SMA-1042: a cadence-annotated feed (e.g. a weekly) within its
+        # grace window is expected quiet, not stale.
         "feed_health": {
             "total": len(health),
             "ok": sum(
@@ -1496,36 +1499,65 @@ def get_status():
                 and h.get("newest_entry_at")
                 and h["newest_entry_at"]
                 < (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+                and not _within_cadence_grace(h, cadences)
             ),
             "feeds": health,
-            "content_age": _content_age(health),
+            "content_age": _content_age(health, cadences=cadences),
         },
         **extra,
     }
 
 
 CONTENT_AGE_HOURS = 48
+# SMA-1042: how long a cadence-annotated feed may go quiet before it counts
+# as old/stale. A weekly that misses one issue is ~14d quiet; 10d flags that
+# with margin while covering the normal gap between issues.
+CADENCE_GRACE_HOURS = {"weekly": 240}
 
 
-def _content_age(health, now=None):
+def _feed_cadences():
+    """SMA-1042: feed URL -> declared sources.yaml cadence."""
+    return {f["url"]: f["cadence"] for f in config.iter_feeds() if f.get("cadence")}
+
+
+def _age_h(iso, now):
+    try:
+        dt = datetime.fromisoformat(iso)
+    except (TypeError, ValueError):
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return round((now - dt).total_seconds() / 3600)
+
+
+def _within_cadence_grace(h, cadences, now=None):
+    """SMA-1042: True when the health row's feed declares a cadence and its
+    newest item is still inside that cadence's grace window."""
+    grace = CADENCE_GRACE_HOURS.get((cadences or {}).get(h.get("url")))
+    if grace is None:
+        return False
+    age = _age_h(h.get("newest_entry_at"), now or datetime.now(timezone.utc))
+    return age is not None and age <= grace
+
+
+def _content_age(health, now=None, cadences=None):
     """SMA-1007: content freshness, separate from fetch success. Among
     feeds whose last fetch succeeded: `old` lists feeds whose newest dated
     item is older than 48h; `undated` lists feeds whose items are mostly
     undated (no usable pubDate, or no dated item at all), so a stuck
     newest_entry_at there means missing dates, not a frozen feed. A feed
-    is in at most one list; failing feeds belong to ok/last_error."""
+    is in at most one list; failing feeds belong to ok/last_error.
+    SMA-1042: `cadences` maps feed URL -> declared cadence (see
+    _feed_cadences). A weekly older than 48h but inside its grace window
+    goes to `expected_quiet` instead of `old`; past the grace it is in
+    `old` with its cadence noted. Feeds without a cadence are unaffected."""
     now = now or datetime.now(timezone.utc)
+    cadences = cadences or {}
 
     def age_h(iso):
-        try:
-            dt = datetime.fromisoformat(iso)
-        except (TypeError, ValueError):
-            return None
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return round((now - dt).total_seconds() / 3600)
+        return _age_h(iso, now)
 
-    old, undated = [], []
+    old, undated, expected_quiet = [], [], []
     for h in health:
         if h.get("last_error") is not None or not h.get("last_success"):
             continue
@@ -1536,14 +1568,24 @@ def _content_age(health, now=None):
             undated.append({"name": h.get("name"), "undated": n_undated,
                             "items": items, "newest_age_h": newest})
         elif newest > CONTENT_AGE_HOURS:
-            old.append({"name": h.get("name"), "age_h": newest})
+            cadence = cadences.get(h.get("url"))
+            entry = {"name": h.get("name"), "age_h": newest}
+            if cadence:
+                entry["cadence"] = cadence
+            if _within_cadence_grace(h, cadences, now):
+                expected_quiet.append(entry)
+            else:
+                old.append(entry)
     old.sort(key=lambda f: -f["age_h"])
+    expected_quiet.sort(key=lambda f: -f["age_h"])
     return {
         "threshold_hours": CONTENT_AGE_HOURS,
         "old_count": len(old),
         "old": old,
         "undated_count": len(undated),
         "undated": undated,
+        "expected_quiet_count": len(expected_quiet),
+        "expected_quiet": expected_quiet,
     }
 
 
