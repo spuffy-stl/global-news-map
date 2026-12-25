@@ -6,6 +6,7 @@ import os
 import re
 import threading
 import time
+import zlib
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
@@ -229,7 +230,9 @@ def _panel_card(it, level, lang=i18n.DEFAULT_LANG):
             f"{html.escape(country)}</a>"
         )
     summary_html = ""
-    if it.get("summary"):
+    if level == "country":
+        summary_html = _summary_expander(it, lang)
+    elif it.get("summary"):
         summary_html = f"<p>{html.escape(it.get('summary') or '')}</p>"
     cta = i18n.t(lang, "read_full_at", source=source) if source else i18n.t(lang, "read_full")
     title_attr = orig_html = ""
@@ -250,6 +253,40 @@ def _panel_card(it, level, lang=i18n.DEFAULT_LANG):
         f'<div class="story-cta"><a href="{url}" target="_blank" rel="noopener">'
         f"{cta} →</a>{_share_button(it, lang)}</div>"
         "</article>"
+    )
+
+
+def _usable_summary(it):
+    """SMA-1050: the card's summary text, or "" when there is nothing worth
+    expanding — missing, whitespace-only, or just the headline repeated.
+    Mirrored by usableSummary() in app.js."""
+    summary = (it.get("summary") or "").strip()
+    norm = lambda v: " ".join((v or "").split()).casefold()
+    if not summary or norm(summary) in (norm(it.get("title")), norm(it.get("title_translated"))):
+        return ""
+    return summary
+
+
+def _summary_expander(it, lang=i18n.DEFAULT_LANG):
+    """SMA-1050: country-card "Summary" toggle + the collapsed summary it
+    reveals in place. A real <button>, so the SMA-566 whole-card handler
+    ignores the tap (no story open, no click_story); the delegated
+    [data-expand-summary] handler in app.js toggles it and fires
+    expand_summary. Mirrored by summaryExpanderHTML() in app.js. Empty when
+    there is no usable summary — no empty expanders."""
+    summary = _usable_summary(it)
+    if not summary:
+        return ""
+    sid = it.get("id")
+    rid = f"sum-{sid}" if sid is not None else "sum-u%08x" % zlib.crc32((it.get("url") or "").encode())
+    attr = lambda v: html.escape(str(v or ""), quote=True)
+    return (
+        f'<button type="button" class="story-expand" data-expand-summary'
+        f' aria-expanded="false" aria-controls="{attr(rid)}"'
+        f' data-expand-country="{attr(it.get("country"))}">'
+        f'<span class="story-expand-label">{html.escape(i18n.t(lang, "summary_toggle"))}</span>'
+        '<span class="story-expand-chevron" aria-hidden="true"></span></button>'
+        f'<p class="story-expand-body" id="{attr(rid)}" hidden>{html.escape(summary)}</p>'
     )
 
 
