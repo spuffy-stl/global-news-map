@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS headlines (
     published_at TEXT,
     fetched_at TEXT NOT NULL,
     title_norm TEXT,
+    image_url TEXT,
     UNIQUE(url, country)
 );
 """
@@ -153,6 +154,10 @@ def _migrate(conn):
                 "UPDATE headlines SET title_norm = ? WHERE id = ?",
                 (normalize_title(row["title"] or ""), row["id"]),
             )
+    if "image_url" not in cols:
+        # SMA-1051: story image from the feed (OG preview on /story/<id>).
+        # Existing rows stay NULL until re-crawled; upsert backfills them.
+        conn.execute("ALTER TABLE headlines ADD COLUMN image_url TEXT")
     _migrate_uniqueness(conn)
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_headlines_country_fetched "
@@ -197,13 +202,14 @@ def _migrate_uniqueness(conn):
             published_at TEXT,
             fetched_at TEXT NOT NULL,
             title_norm TEXT,
+            image_url TEXT,
             UNIQUE(url, country)
         )"""
     )
     conn.execute(
         """INSERT INTO headlines_new
-           (id, continent, region, country, title, summary, url, source, published_at, fetched_at, title_norm)
-           SELECT id, continent, region, country, title, summary, url, source, published_at, fetched_at, title_norm
+           (id, continent, region, country, title, summary, url, source, published_at, fetched_at, title_norm, image_url)
+           SELECT id, continent, region, country, title, summary, url, source, published_at, fetched_at, title_norm, image_url
            FROM headlines"""
     )
     conn.execute("DROP TABLE headlines")
@@ -301,7 +307,8 @@ def clean_stored_text():
             conn.close()
 
 
-def upsert_headline(continent, region, country, title, summary, url, source, published_at):
+def upsert_headline(continent, region, country, title, summary, url, source, published_at,
+                    image_url=None):
     fetched = utcnow_iso()
     published_at = _sanitize_published_at(published_at, fetched)
     # SMA-695: normalize the URL (utm_*/fragment stripped) so re-posts of
@@ -314,6 +321,16 @@ def upsert_headline(continent, region, country, title, summary, url, source, pub
     with _lock:
         conn = _connect()
         try:
+            if image_url:
+                # SMA-1051: a story stored before its feed carried an image
+                # (or before image capture existed) gains it on re-crawl.
+                # Runs before the dupe check, which returns early for
+                # exactly these re-crawled stories.
+                conn.execute(
+                    "UPDATE headlines SET image_url = ?"
+                    " WHERE url = ? AND country = ? AND image_url IS NULL",
+                    (image_url, url, country),
+                )
             if title_norm:
                 dupe = conn.execute(
                     "SELECT 1 FROM headlines WHERE country = ? AND title_norm = ?"
@@ -321,14 +338,33 @@ def upsert_headline(continent, region, country, title, summary, url, source, pub
                     (country, title_norm, cutoff_48h),
                 ).fetchone()
                 if dupe:
+                    conn.commit()
                     return
             conn.execute(
                 """INSERT OR IGNORE INTO headlines
-                   (continent, region, title, summary, url, source, published_at, fetched_at, country, title_norm)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (continent, region, title, summary, url, source, published_at, fetched, country, title_norm),
+                   (continent, region, title, summary, url, source, published_at, fetched_at, country, title_norm, image_url)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (continent, region, title, summary, url, source, published_at, fetched, country, title_norm,
+                 image_url),
             )
             conn.commit()
+        finally:
+            conn.close()
+
+
+def get_headline_by_id(headline_id):
+    """One stored headline (incl. image_url) for /story/<id> (SMA-1051), or
+    None when the id is unknown or was pruned. No freshness filter: a
+    shared link should keep working while the row exists."""
+    with _lock:
+        conn = _connect()
+        try:
+            row = conn.execute(
+                "SELECT id, continent, region, country, title, summary, url, source,"
+                " published_at, fetched_at, image_url FROM headlines WHERE id = ?",
+                (headline_id,),
+            ).fetchone()
+            return dict(row) if row else None
         finally:
             conn.close()
 
@@ -485,7 +521,7 @@ def get_headlines(level, key, limit=10):
         conn = _connect()
         try:
             cur = conn.execute(
-                "SELECT continent, region, country, title, summary, url, source,"
+                "SELECT id, continent, region, country, title, summary, url, source,"
                 " published_at, fetched_at, title_norm FROM headlines WHERE {} = ?"
                 " AND {}"
                 " ORDER BY COALESCE(published_at, fetched_at) DESC, id DESC LIMIT ?".format(
@@ -537,7 +573,7 @@ def get_top_headlines(limit=15):
         conn = _connect()
         try:
             cur = conn.execute(
-                "SELECT continent, region, country, title, summary, url, source,"
+                "SELECT id, continent, region, country, title, summary, url, source,"
                 " published_at, fetched_at FROM headlines"
                 " WHERE COALESCE(published_at, fetched_at) >= ?"
                 " ORDER BY (published_at IS NULL) ASC,"

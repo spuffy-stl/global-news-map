@@ -925,11 +925,12 @@
   // ---------------------------------------------------------------------------
   // SMA-690 (Claude Design "Story card redesign" board): card anatomy is
   // 1) country label link, 2) source · relative time, 3) headline,
-  // 4) 1–2 line summary, 5) read CTA. The per-card share pill (SMA-513/549)
-  // and the post-click share nudge (SMA-602) are removed — organic shares
-  // stayed at zero while the UI cost vertical space on every card. The
-  // panel-level Share button was retired too in SMA-800 (zero uses in every
-  // window), so there is no share UI left.
+  // 4) 1–2 line summary, 5) read CTA. The old per-card share pill
+  // (SMA-513/549, a row of its own) was removed because it cost vertical
+  // space on every card; the generic panel Share button was retired in
+  // SMA-800. SMA-1051 brings back a per-story Share inline in the CTA row
+  // (no extra row): it shares /story/<id>, whose server-rendered OG tags
+  // carry that story's title, outlet, country and image.
   // SMA-829: a translated headline keeps its original one click/glance
   // away — beneath the translation and as the link tooltip. Mirrors
   // _orig_title_html() in app/main.py.
@@ -937,6 +938,14 @@
     return '<p class="orig-title" lang="' + esc(s.title_lang || "") + '">' +
       '<span class="orig-label">' + esc(tr("original", "Original")) + ":</span> " +
       esc(s.title) + "</p>";
+  }
+
+  // SMA-1051: mirror of _share_button() in app/main.py.
+  function shareButtonHTML(s) {
+    if (s.id == null) return "";
+    return '<button type="button" class="story-share" data-share-id="' + esc(s.id) +
+      '" data-share-title="' + esc(s.title) + '" data-share-source="' + esc(s.source || "") +
+      '" data-share-country="' + esc(s.country || "") + '">' + esc(tr("share", "↗ Share")) + "</button>";
   }
 
   function storyCard(s, level) {
@@ -966,7 +975,8 @@
         // destination source.
         '<div class="story-cta"><a href="' + esc(s.url) + '" target="_blank" rel="noopener">' +
         (s.source ? tr("read_full_at", "Read the full story at {source}", { source: esc(s.source) })
-                  : tr("read_full", "Read the full story")) + " →</a></div>" +
+                  : tr("read_full", "Read the full story")) + " →</a>" +
+        shareButtonHTML(s) + "</div>" +
       "</article>"
     );
   }
@@ -1215,6 +1225,49 @@
     }, { story: link.href });
     window.open(link.href, "_blank", "noopener");
     maybeShowFollowPrompt(); // SMA-955
+  });
+
+  // SMA-1051: per-story share. A <button>, so neither click_story handler
+  // above fires. Web Share sheet when available, else copy the link; a
+  // cancelled sheet (AbortError) is not a share, and share_story fires
+  // only on a completed share/copy. Never throws.
+  function shareStory(btn) {
+    var id = btn.getAttribute("data-share-id");
+    if (!id) return;
+    var url = window.location.origin + "/story/" + encodeURIComponent(id);
+    var source = btn.getAttribute("data-share-source") || "";
+    var country = btn.getAttribute("data-share-country") || "";
+    if (!btn.getAttribute("data-label")) btn.setAttribute("data-label", btn.textContent);
+    function done(method) {
+      trackEvent("share_story", { level: panelLevel, source: source, country: country, method: method },
+        { story: url });
+    }
+    function copy() {
+      if (!navigator.clipboard || !navigator.clipboard.writeText) return;
+      navigator.clipboard.writeText(url).then(function () {
+        done("clipboard");
+        btn.textContent = tr("copied", "✓ Copied");
+        setTimeout(function () { btn.textContent = btn.getAttribute("data-label"); }, 1800);
+      }).catch(function () { /* clipboard denied — nothing to do */ });
+    }
+    try {
+      if (navigator.share) {
+        navigator.share({
+          title: btn.getAttribute("data-share-title") || "",
+          text: [source, country].filter(Boolean).join(" · "),
+          url: url
+        }).then(function () { done("web_share"); }).catch(function (err) {
+          if (!err || err.name !== "AbortError") copy();
+        });
+        return;
+      }
+      copy();
+    } catch (e) { /* sharing is optional */ }
+  }
+  storiesEl.addEventListener("click", function (e) {
+    var b = e.target && e.target.closest ? e.target.closest("[data-share-id]") : null;
+    if (!b || !storiesEl.contains(b)) return;
+    shareStory(b);
   });
 
   // SMA-849: world list-end CTA. With the map ready the view switches in
