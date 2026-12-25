@@ -59,6 +59,7 @@ EVENTS = frozenset({
     "world_list_cta_click",  # SMA-849: end of the homepage world list
     "follow_country", "unfollow_country",  # SMA-927: country follow
     "follow_strip_shown", "follow_strip_click",  # SMA-927: homepage follow strip
+    "follow_prompt_shown", "follow_prompt_dismissed",  # SMA-1049: follow prompt
 })
 
 # Allowed prop keys -> max string length. Anything else is dropped.
@@ -205,7 +206,8 @@ BOT_MAX_DURATION_MS = 10_000
 
 # Events that only a visitor's action fires. Everything else (session_start,
 # page_load, session_end, stories_shown, hook_shown, follow_strip_shown,
-# return_visit) fires on its own during a page load or unload. search_focus
+# follow_prompt_shown, return_visit) fires on its own during a page load or
+# unload (or a read timer). search_focus
 # is excluded: it is a focus, not a completed search.
 INTERACTION_EVENTS = frozenset({
     "click_story",
@@ -216,6 +218,7 @@ INTERACTION_EVENTS = frozenset({
     "return_badge_click", "reset_zoom",
     "trending_click", "world_list_cta_click",
     "follow_country", "unfollow_country", "follow_strip_click",
+    "follow_prompt_dismissed",
 })
 # select_country / select_region are interactions EXCEPT the one boot fires
 # on a deep-link landing (/country/<slug>, /region/<slug>), which is

@@ -749,7 +749,8 @@ def _render_index(request, lang):
         + (f"<ol>\n{top}\n</ol>\n" if top else "")
         + "</section>\n"
         f"{cards}\n"
-        '<p><a href="/top">See all top headlines</a></p>\n'
+        '<p><a href="/world-in-5">Today\u2019s world in 5 headlines</a> · '
+        '<a href="/top">See all top headlines</a></p>\n'
     )
     panel_meta = ""
     if items:
@@ -802,7 +803,7 @@ def sitemap():
     ]
     urls = "".join(
         f'  <url><loc>{base}{path}</loc><lastmod>{lastmod}</lastmod></url>\n'
-        for path in ["/", "/top"] + country_paths + region_paths
+        for path in ["/", "/top", "/world-in-5"] + country_paths + region_paths
     )
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -1005,7 +1006,232 @@ footer {{ margin-top: 24px; font-size: 0.8rem; color: #666; }}
 <main>
 {body}
 </main>
-<footer>Headlines belong to their publishers and link out to the original articles.</footer>
+<footer><a href="/world-in-5">Short on time? Today's world in 5 headlines →</a><br>
+Headlines belong to their publishers and link out to the original articles.</footer>
+</body>
+</html>"""
+    return HTMLResponse(page)
+
+
+WORLD5_N = 5
+WORLD5_POOL = 40
+
+# Mirror of CONTINENT_COLORS in app.js (rank badges on /world-in-5).
+_CONTINENT_COLORS = {
+    "north-america": "#60a5fa",
+    "latin-america": "#34d399",
+    "europe": "#a78bfa",
+    "africa": "#fbbf24",
+    "middle-east": "#fb7185",
+    "asia-pacific": "#22d3ee",
+}
+
+
+def _pick_world5(pool, n=WORLD5_N):
+    """SMA-1049: n headlines from the world-ranked pool (get_top_headlines,
+    already recency-ordered, deduped and source-capped), spread for
+    diversity: first one per country AND per continent, then one per
+    country, then whatever is left — pool order kept within each pass."""
+    picked = []  # pool indices
+    countries, conts = set(), set()
+    for unique_country, unique_continent in ((True, True), (True, False), (False, False)):
+        for i, it in enumerate(pool):
+            if len(picked) >= n:
+                break
+            if i in picked:
+                continue
+            if unique_country and it.get("country") in countries:
+                continue
+            if unique_continent and it.get("continent") in conts:
+                continue
+            picked.append(i)
+            countries.add(it.get("country"))
+            conts.add(it.get("continent"))
+    return [pool[i] for i in sorted(picked)]
+
+
+def _world5_item(rank, it):
+    title = html.escape(it.get("title") or "")
+    url = html.escape(it.get("url") or "#", quote=True)
+    source = html.escape(it.get("source") or "")
+    admin = it.get("country") or ""
+    country = _SLUG_TO_COUNTRY.get(country_slug(admin)) if admin else None
+    label = html.escape(_country_label(country) if country else admin)
+    color = _CONTINENT_COLORS.get(it.get("continent") or "", "#38bdf8")
+    iso = it.get("published_at") or it.get("fetched_at") or ""
+    when = ""
+    if iso:
+        rel = html.escape(_rel_time(iso))
+        try:
+            t = datetime.fromisoformat(iso)
+            if t.tzinfo is None:
+                t = t.replace(tzinfo=timezone.utc)
+            absolute = t.astimezone(timezone.utc).strftime("%b %-d, %H:%M UTC")
+        except (ValueError, TypeError):
+            absolute = ""
+        when = (f'<time datetime="{html.escape(iso, quote=True)}"'
+                f' title="{html.escape(absolute, quote=True)}">{rel}</time>')
+    country_html = ""
+    if admin:
+        country_html = (
+            f'<a class="w5-country" href="/country/{country_slug(admin)}" '
+            f'data-country="{html.escape(admin, quote=True)}">{label}</a>'
+        )
+    meta = " · ".join(p for p in (country_html, f"<span>{source}</span>" if source else "", when) if p)
+    summary = it.get("summary") or ""
+    summary_html = f'<p class="w5-summary">{html.escape(summary)}</p>' if summary else ""
+    return (
+        f'<li class="w5-item">'
+        f'<span class="w5-rank" style="--c:{color}" aria-hidden="true">{rank}</span>'
+        f'<div class="w5-body"><div class="w5-meta">{meta}</div>'
+        f'<h2><a href="{url}" target="_blank" rel="noopener">{title}</a></h2>'
+        f"{summary_html}</div></li>"
+    )
+
+
+@app.get("/world-in-5")
+def world_in_5():
+    """SMA-1049: daily "World in 5 headlines" — a stable, shareable,
+    server-rendered page (crawlable without JS) of today's five top world
+    headlines, spread across countries/continents. Rendered live from the
+    headline database on every request, so it changes with each crawl and
+    its date line rolls over at UTC midnight — no cron or manual step."""
+    try:
+        items = _pick_world5(db.get_top_headlines(WORLD5_POOL))
+    except Exception:
+        log.exception("world-in-5: db unavailable")
+        items = []
+    now = datetime.now(timezone.utc)
+    date_line = now.strftime("%A, %B %-d, %Y")
+    if items:
+        lis = "\n".join(_world5_item(i + 1, it) for i, it in enumerate(items))
+        body = f'<ol class="w5-list">\n{lis}\n</ol>'
+        if len(items) < WORLD5_N:
+            body += ('<p class="w5-note">Only a few fresh headlines are in right now — '
+                     "the next crawl (every 6 hours) will fill the list.</p>")
+    else:
+        body = ('<p class="w5-note">No fresh headlines yet — the latest crawl is still running. '
+                'Check back soon, or <a href="/">explore the map</a>.</p>')
+    title = f"The world in 5 headlines — {now.strftime('%B %-d, %Y')} | Global News Map"
+    description = (
+        "Today's five top world headlines from local news outlets, picked across "
+        f"countries and continents. A new five every day from {COUNTRY_COUNT} countries."
+    )
+    canonical = "https://globalnewsmap.net/world-in-5"
+    ga = ga4_snippet(config.GA_MEASUREMENT_ID) if config.GA_MEASUREMENT_ID else ""
+    t_attr = html.escape(title, quote=True)
+    d_attr = html.escape(description, quote=True)
+    page = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{html.escape(title)}</title>
+<meta name="description" content="{d_attr}">
+<link rel="canonical" href="{canonical}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Global News Map">
+<meta property="og:title" content="{t_attr}">
+<meta property="og:description" content="{d_attr}">
+<meta property="og:url" content="{canonical}">
+<meta property="og:image" content="https://globalnewsmap.net/static/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://globalnewsmap.net/static/og-image.png">
+<meta name="twitter:title" content="{t_attr}">
+<meta name="twitter:description" content="{d_attr}">
+<style>
+:root {{ --bg: #0b1220; --card: #0e1930; --ink: #edf3fc; --muted: #93a5c2; --faint: #66788f; --accent: #38bdf8; --line: #1c2a45; }}
+* {{ box-sizing: border-box; }}
+body {{ margin: 0; color: var(--ink); font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  background: radial-gradient(1100px 700px at 75% -10%, #13253f 0%, rgba(19, 37, 63, 0) 60%), var(--bg); background-attachment: fixed;
+  min-height: 100vh; -webkit-font-smoothing: antialiased; line-height: 1.45; }}
+.w5-wrap {{ max-width: 720px; margin: 0 auto; padding: 20px 16px 40px; }}
+.w5-top {{ display: flex; justify-content: space-between; align-items: center; gap: 12px; }}
+.w5-brand {{ color: var(--ink); text-decoration: none; font-weight: 700; font-size: 15px; }}
+.w5-btn {{ min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid rgba(120, 170, 255, 0.3);
+  background: rgba(120, 170, 255, 0.08); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }}
+.w5-btn:hover {{ background: rgba(120, 170, 255, 0.16); }}
+h1 {{ font-size: 28px; margin: 22px 0 4px; letter-spacing: -0.01em; }}
+.w5-date {{ color: var(--accent); font-weight: 600; margin: 0 0 4px; }}
+.w5-lede {{ color: var(--muted); margin: 0 0 18px; font-size: 14.5px; }}
+.w5-list {{ list-style: none; margin: 0; padding: 0; }}
+.w5-item {{ display: flex; gap: 14px; padding: 16px; margin: 0 0 12px; background: var(--card);
+  border: 1px solid var(--line); border-radius: 14px; }}
+.w5-rank {{ flex: 0 0 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  font-weight: 800; font-size: 17px; color: #071120; background: var(--c); }}
+.w5-body {{ min-width: 0; }}
+.w5-meta {{ font-size: 12.5px; color: var(--muted); }}
+.w5-country {{ color: var(--accent); font-weight: 600; text-decoration: none; }}
+.w5-country:hover {{ text-decoration: underline; }}
+.w5-item h2 {{ font-size: 17px; margin: 4px 0 0; line-height: 1.35; overflow-wrap: anywhere; }}
+.w5-item h2 a {{ color: var(--ink); text-decoration: none; }}
+.w5-item h2 a:hover {{ text-decoration: underline; }}
+.w5-summary {{ margin: 6px 0 0; font-size: 14px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical; overflow: hidden; }}
+.w5-note {{ color: var(--muted); }}
+.w5-note a, .w5-foot a {{ color: var(--accent); }}
+.w5-cta {{ margin: 24px 0 0; padding: 18px; border-radius: 14px; background: rgba(251, 191, 36, 0.08);
+  border: 1px solid rgba(251, 191, 36, 0.3); color: #fde68a; }}
+.w5-cta p {{ margin: 0 0 12px; }}
+.w5-cta-links {{ display: flex; flex-wrap: wrap; gap: 10px; }}
+.w5-cta-links a {{ display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 999px;
+  text-decoration: none; font-weight: 700; font-size: 14px; }}
+.w5-cta-map {{ background: linear-gradient(180deg, #5cc9fa, #23a3e6); color: #032635; }}
+.w5-cta-top {{ border: 1px solid rgba(120, 170, 255, 0.3); color: var(--ink); }}
+.w5-foot {{ margin-top: 24px; font-size: 12.5px; color: var(--faint); }}
+</style>
+{ga}
+</head>
+<body>
+<div class="w5-wrap">
+<header class="w5-top">
+<a class="w5-brand" href="/">🌐 Global News Map</a>
+<button id="w5Share" class="w5-btn" type="button">↗ Share</button>
+</header>
+<main>
+<h1>The world in 5 headlines</h1>
+<p class="w5-date"><time datetime="{now.date().isoformat()}">{date_line}</time></p>
+<p class="w5-lede">Five of today's top stories from local news outlets, spread across the globe. Updated every 6 hours.</p>
+{body}
+<section class="w5-cta">
+<p><strong>Want more than five?</strong> Explore every country's local headlines on the map — tap ☆ Follow on the countries you care about to see what's new there next time. A new five here every day.</p>
+<div class="w5-cta-links"><a class="w5-cta-map" href="/">Explore the map →</a><a class="w5-cta-top" href="/top">All top headlines</a></div>
+</section>
+</main>
+<footer class="w5-foot">Headlines belong to their publishers and link out to the original articles.</footer>
+</div>
+<script>
+(function () {{
+  function ga(name, params) {{
+    try {{ if (typeof window.gtag === "function") window.gtag("event", name, params || {{}}); }} catch (e) {{}}
+  }}
+  ga("world5_view", {{ count: {len(items)} }});
+  var btn = document.getElementById("w5Share");
+  var url = "{canonical}";
+  btn.addEventListener("click", function () {{
+    var done = function (method) {{ ga("world5_share", {{ method: method }}); }};
+    if (navigator.share) {{
+      navigator.share({{ title: document.title, url: url }}).then(function () {{ done("native"); }}, function () {{}});
+      return;
+    }}
+    if (navigator.clipboard && navigator.clipboard.writeText) {{
+      navigator.clipboard.writeText(url).then(function () {{
+        btn.textContent = "✓ Link copied";
+        setTimeout(function () {{ btn.textContent = "↗ Share"; }}, 2000);
+        done("copy");
+      }}, function () {{ window.prompt("Copy this link:", url); }});
+    }} else {{
+      window.prompt("Copy this link:", url);
+    }}
+  }});
+  document.addEventListener("click", function (e) {{
+    var a = e.target && e.target.closest ? e.target.closest("a.w5-country") : null;
+    if (a) ga("world5_country_click", {{ country: a.getAttribute("data-country") || "" }});
+  }});
+}})();
+</script>
 </body>
 </html>"""
     return HTMLResponse(page)
