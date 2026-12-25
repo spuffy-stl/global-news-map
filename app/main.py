@@ -98,11 +98,17 @@ def _country_nav(slug):
         )
     # SMA-791: same-region neighbor strip (excludes this country and any
     # zero-coverage country, per the SMA-692 fresh-story rule).
+    # SMA-1048: the strip is a labelled group ("More news nearby", with a
+    # visible label wired via aria-labelledby) that ends with a link to the
+    # region page. It stays in the nav rather than moving into the summary:
+    # the nav survives the client's first panel refetch, so JS visitors keep
+    # the discovery links too, and there is only one neighbor list on the page.
     neighbors = ""
     try:
         counts = db.get_country_counts()
     except Exception:
         counts = {}
+    region_name = html.escape(region["name"])
     neighbor_links = [
         f'<a class="crumb" href="/country/{country_slug(c["name"])}">'
         f"{html.escape(_country_label(c))}</a>"
@@ -111,11 +117,15 @@ def _country_nav(slug):
         and counts.get(c["name"], 0) > 0
     ]
     if neighbor_links:
+        region_link = (
+            f'<a class="crumb" href="/region/{region["slug"]}">'
+            f"All {region_name} news →</a>"
+        )
         neighbors = (
-            '<span class="neighbors" aria-label="More countries in this region">'
-            f'<span class="crumb current">More in {html.escape(region["name"])}:</span> '
-            + '<span class="crumb-sep">·</span>'.join(neighbor_links)
-            + "</span>"
+            '<div class="neighbors" role="group" aria-labelledby="nearby-label">'
+            f'<span class="crumb current" id="nearby-label">More news nearby in {region_name}:</span> '
+            + '<span class="crumb-sep">·</span>'.join(neighbor_links + [region_link])
+            + "</div>"
         )
     # SMA-866: the region crumb is a real link to /region/<slug>. It was a
     # plain <span>, so region pages had almost no internal links (only the
@@ -1265,12 +1275,8 @@ def _freshness_stamp(updated):
     )
 
 
-def _newsarticle_jsonld(items, date_modified=None):
-    """NewsArticle structured data for SEO (SMA-446): an ItemList of the ~15
-    stories rendered on a /country/<slug> page so search engines can show
-    rich results. Capped at the rendered set — no extra payload.
-    date_modified (SMA-741) is the same latest-fetch time as the page's
-    visible freshness stamp."""
+def _newsarticle_itemlist(items):
+    """ItemList-of-NewsArticle dict (SMA-446) for the rendered items."""
     elements = []
     for pos, it in enumerate(items, start=1):
         item = {"@type": "NewsArticle", "headline": it.get("title") or ""}
@@ -1282,43 +1288,155 @@ def _newsarticle_jsonld(items, date_modified=None):
         if it.get("source"):
             item["publisher"] = {"@type": "Organization", "name": it["source"]}
         elements.append({"@type": "ListItem", "position": pos, "item": item})
-    payload = {
-        "@context": "https://schema.org",
-        "@type": "ItemList",
-        "itemListElement": elements,
-    }
-    if date_modified is not None:
-        payload["dateModified"] = date_modified.isoformat()
+    return {"@type": "ItemList", "itemListElement": elements}
+
+
+def _jsonld_script(payload):
     # Escape "</" so a headline containing "</script>" can never break out of
-    # the script tag (valid JSON escape).
-    data = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
+    # the script tag (valid JSON escape); "<!--" too (SMA-1048), which would
+    # otherwise switch the HTML parser into script-data-escaped state.
+    data = (json.dumps(payload, ensure_ascii=False)
+            .replace("</", "<\\/").replace("<!--", "\\u003c!--"))
     return '<script type="application/ld+json">\n' + data + "\n</script>"
 
 
-def _country_summary(label, n_sources, source_word, items, updated=None):
-    """Answer-friendly summary block for /country/<slug> (SMA-546, GEO).
+def _newsarticle_jsonld(items, date_modified=None):
+    """NewsArticle structured data for SEO (SMA-446): an ItemList of the ~15
+    stories rendered on a /region/<slug> page so search engines can show
+    rich results. Capped at the rendered set — no extra payload.
+    date_modified (SMA-741) is the same latest-fetch time as the page's
+    visible freshness stamp. (Country pages use _country_jsonld, SMA-1048.)"""
+    payload = {"@context": "https://schema.org", **_newsarticle_itemlist(items)}
+    if date_modified is not None:
+        payload["dateModified"] = date_modified.isoformat()
+    return _jsonld_script(payload)
 
-    A single plain-HTML paragraph summarizing today's stories — story count,
-    outlet count, and the top 3 headlines. Rendered as real markup at the top
-    of the story panel (SMA-687; previously inside a <noscript> block) so
-    crawlers, no-JS readers, and AI assistants fetching the raw HTML all see
-    it; the client's first fetch replaces the panel content as before.
-    Everything comes from the same `items` already rendered on the page —
-    nothing invented, regenerates with each crawl (every 6 hours)."""
+
+SITE_URL = "https://globalnewsmap.net"
+ANSWER_LIST_SIZE = 5
+
+
+def _country_jsonld(slug, label, heading, lead, items, date_modified=None):
+    """SMA-1048: schema.org @graph for /country/<slug> — the WebPage (named
+    by the answer heading, described by the extractive lead, about the
+    country, part of the Global News Map WebSite) plus the SMA-446 ItemList
+    of NewsArticle as its mainEntity. With no items the ItemList is omitted
+    rather than shipped empty (the page is noindexed anyway, SMA-692)."""
+    url = f"{SITE_URL}/country/{slug}"
+    website = {"@type": "WebSite", "@id": SITE_URL + "/#website",
+               "url": SITE_URL + "/", "name": "Global News Map"}
+    page = {
+        "@type": "WebPage",
+        "@id": url + "#webpage",
+        "url": url,
+        "name": heading,
+        "description": lead,
+        "inLanguage": "en",
+        "about": {"@type": "Country", "name": label},
+        "isPartOf": {"@id": website["@id"]},
+    }
+    if date_modified is not None:
+        page["dateModified"] = date_modified.isoformat()
+    graph = [page, website]
+    if items:
+        itemlist = {"@id": url + "#headlines", **_newsarticle_itemlist(items),
+                    "numberOfItems": len(items)}
+        if date_modified is not None:
+            itemlist["dateModified"] = date_modified.isoformat()
+        page["mainEntity"] = {"@id": itemlist["@id"]}
+        graph.append(itemlist)
+    return _jsonld_script({"@context": "https://schema.org", "@graph": graph})
+
+
+def _parse_utc(iso):
+    try:
+        dt = datetime.fromisoformat(iso or "")
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).replace(microsecond=0)
+
+
+def _plural(n, one, many):
+    return f"{n} {one if n == 1 else many}"
+
+
+def _country_answer(label, region_name, n_sources, items):
+    """SMA-1048: (heading, lead) plain text for the country answer block.
+
+    Extractive/template only — counts, outlet names and the newest headline
+    all come from `items` (the stories already rendered on the page); no
+    model calls. Thin data stays truthful: 0 items never says '0 stories'."""
+    heading = f"What’s happening in {label} today?"
     today = datetime.now(timezone.utc).strftime("%B %-d, %Y")
-    story_word = "story" if len(items) == 1 else "stories"
-    top = "".join(
-        f"<li>{html.escape(it.get('title') or '')}"
-        + (f" — {html.escape(it.get('source') or '')}" if it.get("source") else "")
-        + "</li>"
-        for it in items[:3]
+    where = f"{label} ({region_name})" if region_name else label
+    if not items:
+        outlets = _plural(n_sources, "tracked local news outlet", "tracked local news outlets")
+        lead = (
+            f"As of {today}, there are no fresh headlines for {where} on the Global "
+            f"News Map — its {outlets} have not published recently. "
+            "The page updates every 6 hours."
+        )
+        return heading, lead
+    publishing = len({it.get("source") for it in items if it.get("source")})
+    if publishing and publishing < n_sources:
+        from_outlets = f"from {publishing} of its {n_sources} tracked local news outlets"
+    elif publishing:
+        from_outlets = "from its " + _plural(
+            publishing, "tracked local news outlet", "tracked local news outlets")
+    else:
+        from_outlets = "from local news outlets"
+    lead = (
+        f"As of {today}, the Global News Map has "
+        f"{_plural(len(items), 'fresh story', 'fresh stories')} for {where} {from_outlets}."
     )
+    top = items[0]
+    if top.get("title"):
+        lead += f" The latest headline is “{top['title']}”"
+        lead += f" from {top['source']}." if top.get("source") else "."
+    return heading, lead
+
+
+def _country_summary(heading, lead, items, updated=None):
+    """Answer-shaped summary block for /country/<slug> (SMA-546, SMA-1048).
+
+    Matches how people (and AI assistants) ask — "5 things happening in X
+    today": an <h2> question heading, a 1–2 sentence extractive lead, and up
+    to five top headlines as a numbered list, each linked to its source
+    article (same link target as the story cards below) with the outlet
+    named. Rendered as real markup at the top of the story panel (SMA-687)
+    so crawlers, no-JS readers, and AI assistants fetching the raw HTML all
+    see it; the client's first fetch replaces the panel content as before.
+    Everything comes from the same `items` already rendered on the page —
+    nothing invented, rendered per request. Stays English (the SEO/answer
+    surface) on every UI language. Class names are stable for SMA-1050."""
+    top = "".join(
+        '<li class="answer-item">'
+        f'<a href="{html.escape(it.get("url") or "#", quote=True)}" target="_blank" '
+        f'rel="noopener">{html.escape(it.get("title") or "")}</a>'
+        + (f' <span class="answer-source">— {html.escape(it["source"])}</span>'
+           if it.get("source") else "")
+        + "</li>\n"
+        for it in items[:ANSWER_LIST_SIZE]
+    )
+    newest = ""
+    if items:
+        published = _parse_utc(items[0].get("published_at"))
+        # Only when it says something the update stamp doesn't (>= 30 min apart).
+        if published and (updated is None or abs(updated - published) >= timedelta(minutes=30)):
+            newest = (
+                '<p class="freshness">Newest headline published '
+                f'<time datetime="{published.isoformat()}">'
+                f'{published.strftime("%B %-d, %Y, %H:%M UTC")}</time></p>\n'
+            )
     return (
-        '<section class="answer-summary" aria-label="Today\u2019s summary">\n'
-        f"<p>As of {today}, {html.escape(label)} has {len(items)} top {story_word} "
-        f"from {n_sources} local news {source_word} on the Global News Map.</p>\n"
-        + (f"<ol>\n{top}\n</ol>\n" if top else "")
+        '<section class="answer-summary" aria-labelledby="answer-heading">\n'
+        f'<h2 class="answer-heading" id="answer-heading">{html.escape(heading)}</h2>\n'
+        f'<p class="answer-lead">{html.escape(lead)}</p>\n'
+        + (f'<ol class="answer-list">\n{top}</ol>\n' if top else "")
         + _freshness_stamp(updated)
+        + newest
         + "</section>\n"
     )
 
@@ -1386,7 +1504,12 @@ def country_page(slug: str, request: Request):
     # SMA-687: summary + cards are real markup inside #stories (previously
     # a <noscript> block Googlebot largely ignored).
     updated = _latest_fetched(items)
-    stories_html = _country_summary(label, n_sources, source_word, items, updated) + cards
+    _cont, _region = _SLUG_TO_PLACE[slug]
+    region_name = _region.get("name") or _region["slug"]
+    # SMA-1048: answer-shaped summary (question heading, extractive lead,
+    # "5 things" list) + a WebPage/ItemList JSON-LD graph sharing the same text.
+    heading, lead = _country_answer(label, region_name, n_sources, items)
+    stories_html = _country_summary(heading, lead, items, updated) + cards
     # SMA-505: server-rendered breadcrumb + prev/next links. Real <a> tags
     # (the client's breadcrumb is buttons, invisible to crawlers) so organic
     # landings have an onward path and crawlers can follow country pages.
@@ -1394,10 +1517,9 @@ def country_page(slug: str, request: Request):
     # SMA-692: a country with no fresh stories is delisted — noindex the
     # page (it is also out of the sitemap) instead of presenting stale or
     # empty content as a live news page.
-    head_extra = _newsarticle_jsonld(items, updated)
+    head_extra = _country_jsonld(slug, label, heading, lead, items, updated)
     if not items:
         head_extra += '\n<meta name="robots" content="noindex">'
-    _cont, _region = _SLUG_TO_PLACE[slug]
     return _html(
         _app_page(
             title=title,
@@ -1407,7 +1529,7 @@ def country_page(slug: str, request: Request):
             body_prefix=nav,
             head_extra=head_extra,
             panel_title=label,
-            panel_meta=f"{i18n.t(lang, 'stories', n=len(items))} · {_region.get('name') or _region['slug']}",
+            panel_meta=f"{i18n.t(lang, 'stories', n=len(items))} · {region_name}",
             stories_html=stories_html,
             lang=lang,
             lang_pref=request.cookies.get(i18n.COOKIE_NAME),
