@@ -251,17 +251,34 @@ body {
 }
 .btn.follow:hover { background: rgba(251, 191, 36, 0.2); box-shadow: none; }
 .btn.follow.on { background: #fbbf24; color: #1f1400; border-color: #fbbf24; }
-/* SMA-955: inline post-story-click follow prompt — a slim amber row above
-   the story list, never an overlay. */
+/* SMA-955: inline follow prompt above the story list. SMA-1049: stronger —
+   a fuller amber card with a named Follow button and an explicit "Not now",
+   44px tap targets; on mobile it docks to the bottom of the screen so it is
+   visible wherever the reader has scrolled (one small card, dismissible). */
 .follow-prompt {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
-  margin: 0 0 12px; padding: 8px 10px; border-radius: 10px;
-  background: rgba(251, 191, 36, 0.08); border: 1px solid rgba(251, 191, 36, 0.3);
-  color: #fde68a; font-size: 13px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px;
+  margin: 0 0 14px; padding: 12px 14px; border-radius: 12px;
+  background: linear-gradient(180deg, rgba(251, 191, 36, 0.16), rgba(251, 191, 36, 0.08)), var(--panel);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  color: #fde68a; font-size: 14px; line-height: 1.4;
 }
 .follow-prompt.hidden { display: none; }
-.follow-prompt-text { flex: 1 1 180px; }
-.follow-prompt .btn.ghost { padding: 4px 8px; }
+.follow-prompt-text { flex: 1 1 200px; }
+.follow-prompt-text strong { color: #fef3c7; }
+.follow-prompt-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.follow-prompt .btn { min-height: 44px; padding: 0 16px; font-size: 14px; }
+.follow-prompt .btn.follow { background: #fbbf24; color: #1f1400; border-color: #fbbf24; font-weight: 700; }
+.follow-prompt .btn.follow:hover { background: #fcd34d; }
+.follow-prompt .btn.ghost { color: #fde68a; }
+
+/* SMA-1049: header link to the daily /world-in-5 page. */
+.world5-link {
+  display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px;
+  border-radius: 999px; border: 1px solid rgba(120, 170, 255, 0.28);
+  color: var(--ink); text-decoration: none; font-size: 13px; font-weight: 600; white-space: nowrap;
+}
+.world5-link:hover, .world5-link:focus-visible { background: rgba(120, 170, 255, 0.14); }
 
 /* Breadcrumb + chips ------------------------------------------------------ */
 .chips { padding: 14px 6px 22px 16px; }
@@ -435,6 +452,13 @@ p.hint.hook {
 
 @media (max-width: 900px) {
   .layout { grid-template-columns: minmax(0, 1fr); }
+  /* SMA-1049: the follow prompt docks to the bottom of the screen. */
+  .follow-prompt {
+    position: fixed; left: 10px; right: 10px; z-index: 20; margin: 0;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  .follow-prompt-actions { flex: 1 1 100%; }
+  .follow-prompt-actions .btn { flex: 1 1 0; }
   .map-wrap { margin: 10px 10px 0; }
   .chips { padding-left: 12px; }
   .zoom-tip { margin-left: 14px; }

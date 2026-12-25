@@ -249,37 +249,137 @@
   var followPromptText = document.getElementById("followPromptText");
   var followPromptYes = document.getElementById("followPromptYes");
   var followPromptNo = document.getElementById("followPromptNo");
-  var FOLLOW_PROMPT_KEY = "gnm_follow_prompted";
-  var followPromptShown = false; // in-memory copy if sessionStorage is unavailable
+  //
+  // SMA-1049: the click-only trigger rarely fired (follow events still 0 in
+  // 7d) — a story click opens a new tab, so many readers never came back to
+  // see the prompt. It now also fires once the reader has *read* the
+  // country list: scrolled it past the third story, or stayed on it for
+  // FOLLOW_PROMPT_DWELL_MS with the tab visible. Frequency stays sane: at
+  // most FOLLOW_PROMPT_SESSION_CAP distinct countries per tab session (the
+  // per-tab list in FOLLOW_PROMPT_KEY), and "Not now" persists in
+  // localStorage so the same country isn't offered again for
+  // FOLLOW_PROMPT_COOLDOWN_MS. Mobile shows it as a bottom card (style.css)
+  // so it is visible wherever the reader has scrolled.
+  var FOLLOW_PROMPT_KEY = "gnm_follow_prompted";            // sessionStorage: JSON list of ADMIN names
+  var FOLLOW_DISMISS_KEY = "gnm_follow_prompt_dismissed";   // localStorage: {ADMIN: dismissed-at ms}
+  var FOLLOW_PROMPT_SESSION_CAP = 2;
+  var FOLLOW_PROMPT_COOLDOWN_MS = 7 * 86400 * 1000;
+  var FOLLOW_PROMPT_DWELL_MS = 20000;
+  var FOLLOW_PROMPT_MIN_READ_MS = 4000; // scroll only counts after this long on the list
+  var FOLLOW_PROMPT_DEPTH = 3;          // stories scrolled past
+  var followPromptSeen = [];  // in-memory copy if sessionStorage is unavailable
   var followPromptCountry = null;
-  function followPromptUsed() {
-    if (followPromptShown) return true;
-    try { return !!window.sessionStorage.getItem(FOLLOW_PROMPT_KEY); } catch (e) { return false; }
+  var followPromptVia = null;
+  var followReadTimer = null;
+  var followReadCountry = null;
+  var followReadSince = 0;
+  function followPromptSession() {
+    var list = followPromptSeen.slice();
+    try {
+      var v = JSON.parse(window.sessionStorage.getItem(FOLLOW_PROMPT_KEY) || "[]");
+      if (Array.isArray(v)) v.forEach(function (x) { if (list.indexOf(x) === -1) list.push(x); });
+      else if (v) list.push(""); // SMA-955 marker ("1") — counts as one prompt
+    } catch (e) {}
+    return list;
+  }
+  function followPromptDismissed(admin) {
+    try {
+      var m = JSON.parse(window.localStorage.getItem(FOLLOW_DISMISS_KEY) || "{}");
+      var at = m && typeof m === "object" ? Number(m[admin]) : 0;
+      return !!at && Date.now() - at < FOLLOW_PROMPT_COOLDOWN_MS;
+    } catch (e) { return false; }
+  }
+  function rememberFollowDismiss(admin) {
+    try {
+      var m = JSON.parse(window.localStorage.getItem(FOLLOW_DISMISS_KEY) || "{}");
+      if (!m || typeof m !== "object" || Array.isArray(m)) m = {};
+      var now = Date.now();
+      Object.keys(m).forEach(function (k) { if (!(now - Number(m[k]) < FOLLOW_PROMPT_COOLDOWN_MS)) delete m[k]; });
+      m[admin] = now;
+      window.localStorage.setItem(FOLLOW_DISMISS_KEY, JSON.stringify(m));
+    } catch (e) {}
+  }
+  function followPromptUsed(admin) {
+    var seen = followPromptSession();
+    return seen.indexOf(admin) !== -1 || seen.length >= FOLLOW_PROMPT_SESSION_CAP;
   }
   function hideFollowPrompt() {
     followPromptCountry = null;
+    followPromptVia = null;
     if (followPrompt) followPrompt.classList.add("hidden");
   }
-  function maybeShowFollowPrompt() {
+  function maybeShowFollowPrompt(via) {
     if (!followPrompt || !followBtn) return;
     var admin = active.country;
     if (!admin || panelLevel !== "country") return;
-    if (followPromptUsed() || getFollows().indexOf(admin) !== -1) return;
-    followPromptShown = true;
-    try { window.sessionStorage.setItem(FOLLOW_PROMPT_KEY, "1"); } catch (e) {}
+    if (followPromptCountry === admin) return; // already on screen
+    if (followPromptUsed(admin) || getFollows().indexOf(admin) !== -1) return;
+    if (followPromptDismissed(admin)) return;
+    var seen = followPromptSession();
+    seen.push(admin);
+    followPromptSeen = seen;
+    try { window.sessionStorage.setItem(FOLLOW_PROMPT_KEY, JSON.stringify(seen)); } catch (e) {}
     var f = findCountry(admin);
     var label = f ? (f.country.label || admin) : admin;
     followPromptCountry = admin;
-    followPromptText.textContent = tr("follow_prompt", "Follow {country}? We'll show its new stories on your next visit.", { country: label });
-    followPromptYes.textContent = tr("follow", "☆ Follow");
+    followPromptVia = via || "click";
+    followPromptText.innerHTML = "<strong>" + esc(tr("follow_prompt_title", "Follow {country}?", { country: label })) +
+      "</strong> " + esc(tr("follow_prompt_body", "See what's new here on your next visit — saved on this device, no account needed."));
+    followPromptYes.textContent = tr("follow_prompt_yes", "☆ Follow {country}", { country: label });
+    followPromptNo.textContent = tr("follow_prompt_no", "Not now");
     followPrompt.classList.remove("hidden");
+    trackEvent("follow_prompt_shown", { country: admin, via: followPromptVia });
   }
+  function dismissFollowPrompt() {
+    var admin = followPromptCountry;
+    var via = followPromptVia;
+    hideFollowPrompt();
+    if (!admin) return;
+    rememberFollowDismiss(admin);
+    trackEvent("follow_prompt_dismissed", { country: admin, via: via });
+  }
+  // Read-depth/dwell trigger: armed on every country-level render, cleared
+  // when the view changes (the timer and scroll check re-verify the country).
+  function armFollowRead(hasStories) {
+    if (followReadTimer) { clearTimeout(followReadTimer); followReadTimer = null; }
+    followReadCountry = hasStories && panelLevel === "country" ? active.country : null;
+    followReadSince = Date.now();
+    if (!followReadCountry || !followPrompt) return;
+    var admin = followReadCountry;
+    var tick = function () {
+      followReadTimer = null;
+      if (active.country !== admin || panelLevel !== "country") return;
+      if (document.hidden) { followReadTimer = setTimeout(tick, 5000); return; }
+      maybeShowFollowPrompt("dwell");
+    };
+    followReadTimer = setTimeout(tick, FOLLOW_PROMPT_DWELL_MS);
+  }
+  function checkFollowReadDepth() {
+    if (!followReadCountry || followReadCountry !== active.country || panelLevel !== "country") return;
+    if (Date.now() - followReadSince < FOLLOW_PROMPT_MIN_READ_MS) return;
+    var cards = storiesEl.querySelectorAll("article.story");
+    var probe = cards[FOLLOW_PROMPT_DEPTH - 1];
+    if (!probe) return;
+    if (probe.getBoundingClientRect().bottom <= (window.innerHeight || 0)) {
+      followReadCountry = null; // one depth trigger per render
+      maybeShowFollowPrompt("scroll");
+    }
+  }
+  var followScrollQueued = false;
+  function onFollowScroll() {
+    if (followScrollQueued || !followReadCountry) return;
+    followScrollQueued = true;
+    setTimeout(function () { followScrollQueued = false; checkFollowReadDepth(); }, 250);
+  }
+  window.addEventListener("scroll", onFollowScroll, { passive: true });
+  var panelEl = document.getElementById("panel");
+  if (panelEl) panelEl.addEventListener("scroll", onFollowScroll, { passive: true });
   if (followPromptYes) followPromptYes.addEventListener("click", function () {
     var admin = followPromptCountry;
     hideFollowPrompt();
     if (admin && admin === active.country && getFollows().indexOf(admin) === -1) toggleFollow("prompt");
   });
-  if (followPromptNo) followPromptNo.addEventListener("click", hideFollowPrompt);
+  if (followPromptNo) followPromptNo.addEventListener("click", dismissFollowPrompt);
   function followCountHTML(n) {
     if (n == null) return "";
     if (n === 0) return '<span class="ts-count">' + esc(tr("follow_up_to_date", "up to date")) + "</span>";
@@ -996,6 +1096,7 @@
     }
     storiesEl.innerHTML = html;
     trackEvent("stories_shown", { level: level, count: items.length });
+    armFollowRead(items.length > 0); // SMA-1049: read-depth/dwell follow prompt
     // SMA-851: a returning visitor's deep-link landing gets the badge too,
     // counting the NEW stories in this country/region list (the ones the
     // click scrolls to). Consumed by the first render after boot only.
@@ -1204,7 +1305,7 @@
       level: panelLevel,
       source: art ? art.getAttribute("data-source") || "" : "",
     }, { story: a.href || "" });
-    maybeShowFollowPrompt(); // SMA-955
+    maybeShowFollowPrompt("click"); // SMA-955
   });
 
   // SMA-566: whole-card click — the card looked static (title in plain ink,
@@ -1224,7 +1325,7 @@
       via: "card",
     }, { story: link.href });
     window.open(link.href, "_blank", "noopener");
-    maybeShowFollowPrompt(); // SMA-955
+    maybeShowFollowPrompt("click"); // SMA-955
   });
 
   // SMA-1051: per-story share. A <button>, so neither click_story handler

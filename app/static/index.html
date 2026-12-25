@@ -33,6 +33,8 @@
     <ul id="searchResults" class="search-results hidden" role="listbox" aria-label="Matching places and stories"></ul>
   </div>
   <div class="topbar-right">
+    <!-- SMA-1049: daily "World in 5 headlines" page (server-rendered). -->
+    <a id="world5Link" class="world5-link" href="/world-in-5">📰 World in 5</a>
     <span id="updated" class="updated">loading…</span>
     <button id="freshBadge" class="btn fresh hidden" type="button"></button>
   </div>
@@ -59,12 +61,15 @@
       </div>
     </div>
     <div id="panelMeta" class="panel-meta"></div>
-    <!-- SMA-955: inline follow prompt. JS shows it on a country view after a
-         story click, once per session, when that country isn't followed. -->
+    <!-- SMA-955/SMA-1049: follow prompt. JS shows it on a country view after
+         the reader clicks or reads its stories (capped per session, 7-day
+         cooldown after "Not now"), never for a followed country. -->
     <div id="followPrompt" class="follow-prompt hidden" role="status">
       <span id="followPromptText" class="follow-prompt-text"></span>
-      <button id="followPromptYes" class="btn follow" type="button">☆ Follow</button>
-      <button id="followPromptNo" class="btn ghost" type="button" aria-label="Dismiss follow suggestion">✕</button>
+      <div class="follow-prompt-actions">
+        <button id="followPromptYes" class="btn follow" type="button">☆ Follow</button>
+        <button id="followPromptNo" class="btn ghost" type="button">Not now</button>
+      </div>
     </div>
     <div id="stories" class="stories">
       <p class="hint">Select a region on the map to see its top headlines.</p>
