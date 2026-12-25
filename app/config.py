@@ -191,9 +191,11 @@ AZURE_TRANSLATOR_REGION = os.environ.get("AZURE_TRANSLATOR_REGION", "").strip()
 GOOGLE_TRANSLATE_API_KEY = os.environ.get("GOOGLE_TRANSLATE_API_KEY", "").strip()
 # Hard spend ceiling: characters sent to the provider per calendar month
 # (UTC). Once reached, untranslated headlines are served in the original
-# language until the month rolls over. 2M = Azure F0's free allowance.
+# language until the month rolls over. SMA-987: 1M, approved Dec 25, 2026
+# for the Google provider production runs — the first 500K chars/month are
+# free, then ~$20/1M, so the cap costs ~$10/mo at most.
 TRANSLATION_MONTHLY_CHAR_BUDGET = int(
-    os.environ.get("TRANSLATION_MONTHLY_CHAR_BUDGET", "2000000")
+    os.environ.get("TRANSLATION_MONTHLY_CHAR_BUDGET", "1000000")
 )
 # SMA-926: crawlers exhausted the December budget in 2 days. Daily pacing
 # caps each UTC day at (budget left at the start of the day) / (days left

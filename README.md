@@ -50,7 +50,7 @@ continents:
 - **Country `name`** must match the `ADMIN` property in the vendored Natural
   Earth GeoJSON; `label` gives a shorter display name.
 - **Source `lang`** (optional, SMA-950) — the outlet's publishing language,
-  one of the 12 reader languages in `app/i18n.py`. Seeded into the outlet
+  one of the 13 reader languages in `app/i18n.py`. Seeded into the outlet
   language memo at startup, so readers of that language never pay to
   translate the outlet. Set it only when the live headlines confirm it; a
   disagreeing runtime detection still overrides a wrong seed.
@@ -111,7 +111,7 @@ Environment variables:
 | `TRANSLATION_ENABLED` | *(off)* | SMA-829 visitor-language UI + lazy headline translation (`app/i18n.py`). Off = English UI, original headlines, no provider calls. In production the translation vars live in the host-only `/opt/news-translation.env` (see `deploy/deploy.sh`). |
 | `TRANSLATION_PROVIDER` | `azure` | `azure`, `google`, or `dev` (offline stub for local testing: no network, prefixes `[<lang>] `). |
 | `AZURE_TRANSLATOR_KEY` / `AZURE_TRANSLATOR_REGION` / `GOOGLE_TRANSLATE_API_KEY` | *(empty)* | Provider credentials. A missing key fails closed (originals served). |
-| `TRANSLATION_MONTHLY_CHAR_BUDGET` | `2000000` | Hard monthly ceiling on characters sent to the provider; once reached, originals are served until the UTC month rolls over. Month-to-date usage shows in `/api/status` → `translation`. |
+| `TRANSLATION_MONTHLY_CHAR_BUDGET` | `1000000` | Hard monthly ceiling on characters sent to the provider (SMA-987: 1M ≈ $10/mo on Google, whose first 500K/month are free); once reached, originals are served until the UTC month rolls over. Month-to-date usage shows in `/api/status` → `translation`. |
 
 Translation cache (SMA-862): each headline is sent to the provider at most
 once per language. Cached translations outlive the headline (crawl pruning
