@@ -191,7 +191,8 @@ def _panel_card(it, level, lang=i18n.DEFAULT_LANG):
     the first fetch. level is 'world' | 'continent' | 'region' | 'country';
     the country label link is omitted on country pages (SMA-690 anatomy).
     SMA-829: a translated headline (title_translated, see i18n.localize)
-    renders in the visitor's language with the original beneath it."""
+    renders in the visitor's language with the original beneath it.
+    SMA-1051: a per-story Share button sits inline in the CTA row."""
     translated = it.get("title_translated")
     title = html.escape(translated or it.get("title") or "")
     raw_url = it.get("url") or "#"
@@ -237,8 +238,25 @@ def _panel_card(it, level, lang=i18n.DEFAULT_LANG):
         f"{orig_html}"
         f"{summary_html}"
         f'<div class="story-cta"><a href="{url}" target="_blank" rel="noopener">'
-        f"{cta} →</a></div>"
+        f"{cta} →</a>{_share_button(it, lang)}</div>"
         "</article>"
+    )
+
+
+def _share_button(it, lang=i18n.DEFAULT_LANG):
+    """SMA-1051: per-story Share pill for the card CTA row. Mirrored by
+    shareButtonHTML() in app.js; the click handler builds /story/<id>.
+    Empty when the row has no id (e.g. a caller that doesn't select it)."""
+    sid = it.get("id")
+    if sid is None:
+        return ""
+    attr = lambda v: html.escape(str(v or ""), quote=True)
+    return (
+        f'<button type="button" class="story-share" data-share-id="{attr(sid)}"'
+        f' data-share-title="{attr(it.get("title"))}"'
+        f' data-share-source="{attr(it.get("source"))}"'
+        f' data-share-country="{attr(it.get("country"))}">'
+        f'{html.escape(i18n.t(lang, "share"))}</button>'
     )
 
 
@@ -1329,6 +1347,213 @@ a {{ color: #0b5fff; }}
 <p><a href="/">Back to the world map</a> · <a href="/top">Today’s top headlines</a></p>
 </body>
 </html>"""
+
+
+STORY_ID_RE = re.compile(r"^[0-9]{1,18}$")
+DEFAULT_OG_IMAGE = "https://globalnewsmap.net/static/og-image.png"
+
+
+def _truncate_words(text, limit):
+    """text cut to <= limit chars at a word boundary, with an ellipsis."""
+    text = " ".join((text or "").split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit].rsplit(" ", 1)[0].rstrip(" ,;:.-—")
+    return (cut or text[:limit]) + "…"
+
+
+def _story_description(story, country_label):
+    """SMA-1051: OG/meta description for /story/<id>. The summary (cut at a
+    word boundary) plus "— <outlet>, <country>", so the outlet and country
+    are identifiable in the preview; without a summary, a fallback naming
+    them."""
+    source = (story.get("source") or "").strip()
+    where = ", ".join(x for x in (source, country_label) if x)
+    summary = (story.get("summary") or "").strip()
+    if summary:
+        suffix = f" — {where}" if where else ""
+        return _truncate_words(summary, max(120, 200 - len(suffix))) + suffix
+    origin = " · ".join(x for x in (source, country_label) if x)
+    return f"From {origin} — via Global News Map" if origin else "Via Global News Map"
+
+
+def _story_image(story):
+    """The stored story image when it is a usable absolute http(s) URL."""
+    img = (story.get("image_url") or "").strip()
+    try:
+        parsed = urlparse(img)
+    except ValueError:
+        return None
+    if parsed.scheme in ("http", "https") and parsed.netloc:
+        return img
+    return None
+
+
+def _story_page(story, lang):
+    """SSR landing page for one shared story (SMA-1051). Standalone (not the
+    map shell) so the recipient sees the story at once and it never vanishes
+    behind a panel refetch. Carries story-specific OG/Twitter tags."""
+    sid = story["id"]
+    admin = story.get("country") or ""
+    slug = country_slug(admin) if admin else ""
+    cfg_country = _SLUG_TO_COUNTRY.get(slug)
+    country_label = _country_label(cfg_country) if cfg_country else admin
+    title = story.get("title") or ""
+    source = story.get("source") or ""
+    description = _story_description(story, country_label)
+    canonical = f"https://globalnewsmap.net/story/{sid}"
+    image = _story_image(story)
+    a = lambda v: html.escape(str(v or ""), quote=True)
+    if image:
+        image_tags = (
+            f'<meta property="og:image" content="{a(image)}">\n'
+            f'<meta property="og:image:alt" content="{a(title)}">\n'
+            f'<meta name="twitter:image" content="{a(image)}">\n'
+        )
+    else:
+        image_tags = (
+            f'<meta property="og:image" content="{DEFAULT_OG_IMAGE}">\n'
+            '<meta property="og:image:width" content="1200">\n'
+            '<meta property="og:image:height" content="630">\n'
+            '<meta property="og:image:alt" content="Global News Map — today\'s headlines from '
+            f'{FEED_COUNT} local news outlets across {COUNTRY_COUNT} countries">\n'
+            f'<meta name="twitter:image" content="{DEFAULT_OG_IMAGE}">\n'
+        )
+    when_iso = story.get("published_at") or story.get("fetched_at") or ""
+    when = _rel_time(when_iso, lang)
+    when_html = f'<time datetime="{a(when_iso)}" title="{a(when_iso)}">{html.escape(when)}</time>' if when else ""
+    country_html = (
+        f'<a class="story-country" href="/country/{slug}">{html.escape(country_label)}</a>'
+        if cfg_country else (f"<span>{html.escape(country_label)}</span>" if country_label else "")
+    )
+    source_html = f'<span class="story-source">{html.escape(source)}</span>' if source else ""
+    image_html = (
+        f'<img class="story-image" src="{a(image)}" alt="" loading="lazy" '
+        'referrerpolicy="no-referrer" onerror="this.remove()">'
+        if image else ""
+    )
+    summary = story.get("summary") or ""
+    summary_html = f'<p class="story-summary">{html.escape(summary)}</p>' if summary else ""
+    raw_url = story.get("url") or "#"
+    cta = (i18n.t(lang, "read_full_at", source=html.escape(source)) if source
+           else i18n.t(lang, "read_full"))
+    more_html = (
+        f'<a href="/country/{slug}">More headlines from {html.escape(country_label)} →</a> · '
+        if cfg_country else ""
+    )
+    page_title = title + (f" — {source}" if source else "") + " | Global News Map"
+    ga = ga4_snippet(config.GA_MEASUREMENT_ID) if config.GA_MEASUREMENT_ID else ""
+    copied = json.dumps(i18n.t(lang, "copied"), ensure_ascii=False).replace("</", "<\\/")
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{html.escape(page_title)}</title>
+<meta name="description" content="{a(description)}">
+<meta name="robots" content="noindex">
+<link rel="canonical" href="{canonical}">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Global News Map">
+<meta property="og:title" content="{a(title)}">
+<meta property="og:description" content="{a(description)}">
+<meta property="og:url" content="{canonical}">
+{image_tags}<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{a(title)}">
+<meta name="twitter:description" content="{a(description)}">
+<link rel="stylesheet" href="/static/style.css?v={_asset_version("style.css")}">
+{ga}
+</head>
+<body>
+<header class="topbar">
+  <a class="brand story-home" href="/"><span class="globe" aria-hidden="true">🌐</span><h1>Global News Map</h1></a>
+</header>
+<main class="story-page">
+<article class="story story-landing" data-source="{a(source)}">
+<div class="meta">{country_html}{source_html}{when_html}</div>
+<h2><a href="{a(raw_url)}" target="_blank" rel="noopener">{html.escape(title)}</a></h2>
+{image_html}
+{summary_html}
+<div class="story-cta"><a href="{a(raw_url)}" target="_blank" rel="noopener">{cta} →</a>{_share_button(story, lang)}</div>
+</article>
+<p class="story-more">{more_html}<a href="/">Explore today's headlines on the world news map</a></p>
+</main>
+<script>
+(function () {{
+  // SMA-1051: share again — same Web Share / clipboard flow as app.js.
+  var b = document.querySelector("[data-share-id]");
+  if (!b) return;
+  var label = b.textContent;
+  function done(method) {{
+    var p = {{ level: "story", source: b.getAttribute("data-share-source") || "",
+      country: b.getAttribute("data-share-country") || "", method: method }};
+    try {{ if (typeof window.gtag === "function") window.gtag("event", "share_story", p); }} catch (e) {{}}
+    try {{
+      var sid = window.sessionStorage.getItem("gnm_session_id");
+      if (sid && navigator.sendBeacon) navigator.sendBeacon("/api/events",
+        JSON.stringify({{ session_id: sid, event: "share_story", props: p }}));
+    }} catch (e) {{}}
+  }}
+  function copy(url) {{
+    if (!navigator.clipboard || !navigator.clipboard.writeText) return;
+    navigator.clipboard.writeText(url).then(function () {{
+      done("clipboard");
+      b.textContent = {copied};
+      setTimeout(function () {{ b.textContent = label; }}, 1800);
+    }}).catch(function () {{}});
+  }}
+  b.addEventListener("click", function () {{
+    var url = window.location.origin + "/story/" + b.getAttribute("data-share-id");
+    var text = [b.getAttribute("data-share-source"), b.getAttribute("data-share-country")]
+      .filter(Boolean).join(" · ");
+    try {{
+      if (navigator.share) {{
+        navigator.share({{ title: b.getAttribute("data-share-title") || "", text: text, url: url }})
+          .then(function () {{ done("web_share"); }})
+          .catch(function (err) {{ if (!err || err.name !== "AbortError") copy(url); }});
+        return;
+      }}
+      copy(url);
+    }} catch (e) {{}}
+  }});
+}})();
+</script>
+</body>
+</html>"""
+
+
+def _story_not_found():
+    return """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Story not found — Global News Map</title>
+<meta name="robots" content="noindex">
+<style>
+body { font-family: system-ui, sans-serif; max-width: 640px; margin: 0 auto; padding: 48px 16px; color: #1a1a1a; }
+a { color: #0b5fff; }
+</style>
+</head>
+<body>
+<h1>🌐 This story is no longer on the map</h1>
+<p>Headlines rotate as feeds publish, so older stories drop off. The link may also be mistyped.</p>
+<p><a href="/">Back to the world map</a> · <a href="/top">Today’s top headlines</a></p>
+</body>
+</html>"""
+
+
+@app.get("/story/{story_id}")
+def story_page(story_id: str, request: Request):
+    """Shareable per-story landing page (SMA-1051): what a shared story link
+    opens, with that story's title/outlet/country/image in its OG and
+    Twitter tags so Messenger/social previews show the story. Unknown,
+    pruned or malformed ids get a friendly noindex 404."""
+    story = db.get_headline_by_id(int(story_id)) if STORY_ID_RE.match(story_id) else None
+    if story is None:
+        return HTMLResponse(_story_not_found(), status_code=404)
+    lang = _request_lang(request)
+    return _html(_story_page(story, lang), lang)
 
 
 @app.get("/api/hierarchy")

@@ -10,9 +10,11 @@
 - Per-feed error handling: one dead feed can never kill a run.
 """
 import logging
+import re
 import ssl
 import time
 from datetime import datetime, timezone
+from urllib.parse import urljoin, urlparse
 
 import feedparser
 import requests
@@ -89,6 +91,71 @@ def _published_iso(entry):
     return None
 
 
+MAX_IMAGE_URL_LEN = 1000
+_IMG_SRC_RE = re.compile(r"""<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']""", re.IGNORECASE)
+
+
+def _valid_image_url(candidate, base):
+    """Absolute http(s) image URL or None (SMA-1051). Relative URLs resolve
+    against the story link; data:, javascript:, empty and oversized values
+    are rejected."""
+    if not candidate or not isinstance(candidate, str):
+        return None
+    candidate = candidate.strip()
+    if not candidate or candidate.lower().startswith("data:"):
+        return None
+    try:
+        absolute = urljoin(base or "", candidate)
+        parsed = urlparse(absolute)
+    except Exception:
+        return None
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return None
+    if len(absolute) > MAX_IMAGE_URL_LEN:
+        return None
+    return absolute
+
+
+def _is_image_type(mime):
+    return not mime or str(mime).lower().startswith("image/")
+
+
+def _entry_image(entry, link):
+    """Story image from a feed entry (SMA-1051), in priority order:
+    media:content, media:thumbnail, image enclosures / entry.image, then the
+    first <img src> in the raw summary/description HTML. Feed data only —
+    article pages are never fetched. Never raises."""
+    try:
+        candidates = []
+        for m in entry.get("media_content") or []:
+            if _is_image_type(m.get("type")) and m.get("medium", "image") == "image":
+                candidates.append(m.get("url"))
+        for m in entry.get("media_thumbnail") or []:
+            candidates.append(m.get("url"))
+        for l in entry.get("links") or []:
+            if l.get("rel") == "enclosure" and str(l.get("type") or "").lower().startswith("image/"):
+                candidates.append(l.get("href"))
+        for e in entry.get("enclosures") or []:
+            if str(e.get("type") or "").lower().startswith("image/"):
+                candidates.append(e.get("href") or e.get("url"))
+        image = entry.get("image")
+        if isinstance(image, dict):
+            candidates.append(image.get("href") or image.get("url"))
+        elif isinstance(image, str):
+            candidates.append(image)
+        for field in ("summary", "description"):
+            m = _IMG_SRC_RE.search(entry.get(field) or "")
+            if m:
+                candidates.append(m.group(1))
+        for c in candidates:
+            url = _valid_image_url(c, link)
+            if url:
+                return url
+    except Exception:
+        log.debug("image extraction failed for %s", link, exc_info=True)
+    return None
+
+
 def crawl_feed(feed):
     """Fetch and parse one feed. Returns (items, error): error is None on a
     usable fetch, else a short string. Never raises. (SMA-692: the error
@@ -114,6 +181,8 @@ def crawl_feed(feed):
         link = (entry.get("link") or "").strip()
         if not title or not link:
             continue
+        # SMA-1051: image first — clean_summary strips the <img> tags.
+        image_url = _entry_image(entry, link)
         summary = clean_summary(
             entry.get("summary") or entry.get("description") or "", title=title
         )
@@ -123,6 +192,7 @@ def crawl_feed(feed):
                 "summary": summary,
                 "url": link,
                 "published_at": _published_iso(entry),
+                "image_url": image_url,
             }
         )
     time.sleep(1)  # be polite to publishers
@@ -187,6 +257,7 @@ def crawl_all(continents=None):
                     url=item["url"],
                     source=sub["source_name"],
                     published_at=item["published_at"],
+                    image_url=item.get("image_url"),
                 )
             key = (sub["continent"], sub["country"])
             counts[key] = counts.get(key, 0) + len(items)
