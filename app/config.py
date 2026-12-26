@@ -47,6 +47,14 @@ FEED_CADENCE_KEY = "cadence"
 # Source name -> lang; a name is seeded only when every source sharing it
 # declares the same lang (headlines are keyed by source name, not URL).
 SOURCE_LANGS = {}
+# SMA-1054: optional per-source `previous_url:` -- the feed URL this source
+# was crawled from before its `url:` changed. Headlines stored before the
+# feed_url column existed have no origin; for a source with previous_url
+# they are presumed to come from the old feed and purged once the new feed
+# has been crawled (db.purge_unconfigured_sources). Rows stored since carry
+# their feed_url, so later URL changes need no key. Safe to delete the key
+# once the old rows are gone.
+FEED_PREVIOUS_URL_KEY = "previous_url"
 
 
 def _build_indexes():
@@ -72,14 +80,15 @@ def _build_indexes():
                             entry[key] = src[key]
                     if FEED_CADENCE_KEY in src:
                         entry[FEED_CADENCE_KEY] = src[FEED_CADENCE_KEY]
-                    entry["subscribers"].append(
-                        {
-                            "continent": cont["slug"],
-                            "region": region["slug"],
-                            "country": name,
-                            "source_name": src["name"],
-                        }
-                    )
+                    sub = {
+                        "continent": cont["slug"],
+                        "region": region["slug"],
+                        "country": name,
+                        "source_name": src["name"],
+                    }
+                    if FEED_PREVIOUS_URL_KEY in src:
+                        sub[FEED_PREVIOUS_URL_KEY] = src[FEED_PREVIOUS_URL_KEY]
+                    entry["subscribers"].append(sub)
     for name, declared in langs.items():
         if len(declared) == 1 and None not in declared:
             SOURCE_LANGS[name] = declared.pop()
@@ -104,6 +113,19 @@ def iter_countries():
 def iter_feeds():
     """Yield each unique feed once: {name, url, subscribers}."""
     return list(_FEED_INDEX.values())
+
+
+def configured_sources():
+    """SMA-1054: country -> {source name -> set of configured feed URLs},
+    from the current feed index. A source name can serve several countries
+    (and a country several feeds under one name), so membership is always
+    checked per country."""
+    out = {}
+    for feed in iter_feeds():
+        for sub in feed["subscribers"]:
+            out.setdefault(sub["country"], {}).setdefault(
+                sub["source_name"], set()).add(feed["url"])
+    return out
 
 
 def country_count():

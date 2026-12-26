@@ -224,6 +224,7 @@ def crawl_all(continents=None):
              len(feeds), sorted(wanted) if wanted else "all")
     counts = {}
     touched = set()
+    previous = set()  # SMA-1054: (country, source) whose new feed was crawled
     for feed in feeds:
         items, error = crawl_feed(feed)
         # SMA-692: record per-feed health (last success, item count, newest
@@ -262,7 +263,10 @@ def crawl_all(continents=None):
                     published_at=item["published_at"],
                     image_url=item.get("image_url"),
                     categories=item.get("categories"),
+                    feed_url=feed["url"],
                 )
+            if error is None and sub.get(config.FEED_PREVIOUS_URL_KEY):
+                previous.add((sub["country"], sub["source_name"]))
             key = (sub["continent"], sub["country"])
             counts[key] = counts.get(key, 0) + len(items)
             touched.add(sub["country"])
@@ -277,6 +281,14 @@ def crawl_all(continents=None):
             log.info("pruned %d stale feed-health rows", pruned)
     except Exception:
         log.exception("feed health prune failed")
+    # SMA-1054: drop rows from sources (or feed URLs) removed from
+    # sources.yaml. Uses the FULL configured map, like the health prune.
+    try:
+        removed = db.purge_unconfigured_sources(config.configured_sources(), previous)
+        if removed:
+            log.info("purged %d headlines from unconfigured sources/feeds", removed)
+    except Exception:
+        log.exception("unconfigured-source purge failed")
     for country in touched:
         db.prune_country(country)
     if config.TRANSLATION_ENABLED:
