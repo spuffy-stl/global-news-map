@@ -85,22 +85,34 @@ continents:
           - name: El Salvador
             sources:
               # El Faro English removed 2026-10-26: feed frozen, newest entry 2025-05-05.
-              # SMA-937 (2026-12-03): not blocked, just slow -- from the prod VM the
-              # feed answers 200 in 45-52s (3/3), past the 20s default timeout.
-              - name: Diario Co Latino
-                url: https://www.diariocolatino.com/feed/
+              # SMA-1054 (2026-12-26): El Diario de Hoy (Editorial Altamirano, one of
+              # the two big national dailies) added via its own domain -- the feed
+              # answered 200 from the prod VM on Dec 25 with same-day Nacionales /
+              # Internacionales / Opinión items. Its old elsalvador.com feed is frozen
+              # (March 2026). La Prensa Gráfica still 403s the prod IP.
+              - name: El Diario de Hoy
+                url: https://www.eldiariodehoy.com/feed/
                 lang: es
-                timeout: 75
-              # SMA-937: second El Salvador source (San Salvador digital daily).
-              # La Prensa Grafica 403s the prod IP; elsalvador.com's feed is frozen
-              # (March 2026); Diario El Mundo / El Faro feeds are empty.
+              # SMA-1054: Diario Co Latino (added SMA-937, timeout 75) removed -- a small
+              # opposition paper, not among the most-read outlets locally.
+              # SMA-937: second El Salvador source (San Salvador digital daily, among
+              # the most-read news sites). Diario El Mundo / El Faro feeds are empty.
               - name: Diario La Página
                 url: https://www.lapagina.com.sv/feed/
                 lang: es
           - name: Nicaragua
             sources:
+              # SMA-1054 (2026-12-26): Confidencial kept (founded in Managua 1996, one of
+              # the most-read Nicaraguan outlets; in exile since 2021 like all
+              # independent media). Its main /feed/ is mostly Opinión / Mundo / Revista
+              # Niú -- on Dec 25 its top items had zero Nicaragua news -- so we use the
+              # /noticias/ section feed, all national news (60 items, fresh Dec 24).
+              # No better local feed: La Prensa is behind a Cloudflare challenge, El
+              # Nuevo Diario closed in 2019, state media are dead (El 19 Digital 403,
+              # TN8 frozen Aug 2026, Canal 10 frozen Oct 2026). 100% Noticias was
+              # unreachable when this was checked.
               - name: Confidencial
-                url: https://confidencial.digital/feed/
+                url: https://confidencial.digital/noticias/feed/
                 lang: es
           - name: Costa Rica
             sources:
