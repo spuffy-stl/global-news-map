@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS headlines (
     title_norm TEXT,
     image_url TEXT,
     categories TEXT,
+    feed_url TEXT,
     UNIQUE(url, country)
 );
 """
@@ -163,6 +164,11 @@ def _migrate(conn):
         # SMA-1054: feed <category> tags (ranking.normalize_categories).
         # Existing rows stay NULL (scored as uncategorized) until re-crawled.
         conn.execute("ALTER TABLE headlines ADD COLUMN categories TEXT")
+    if "feed_url" not in cols:
+        # SMA-1054: the configured feed a row was crawled from, so a feed
+        # URL change can purge the old feed's rows. Existing rows stay NULL
+        # until re-crawled (see purge_unconfigured_sources).
+        conn.execute("ALTER TABLE headlines ADD COLUMN feed_url TEXT")
     _migrate_uniqueness(conn)
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_headlines_country_fetched "
@@ -209,13 +215,16 @@ def _migrate_uniqueness(conn):
             title_norm TEXT,
             image_url TEXT,
             categories TEXT,
+            feed_url TEXT,
             UNIQUE(url, country)
         )"""
     )
     conn.execute(
         """INSERT INTO headlines_new
-           (id, continent, region, country, title, summary, url, source, published_at, fetched_at, title_norm, image_url, categories)
-           SELECT id, continent, region, country, title, summary, url, source, published_at, fetched_at, title_norm, image_url, categories
+           (id, continent, region, country, title, summary, url, source, published_at, fetched_at, title_norm, image_url, categories,
+            feed_url)
+           SELECT id, continent, region, country, title, summary, url, source, published_at, fetched_at, title_norm, image_url, categories,
+            feed_url
            FROM headlines"""
     )
     conn.execute("DROP TABLE headlines")
@@ -314,7 +323,7 @@ def clean_stored_text():
 
 
 def upsert_headline(continent, region, country, title, summary, url, source, published_at,
-                    image_url=None, categories=None):
+                    image_url=None, categories=None, feed_url=None):
     fetched = utcnow_iso()
     published_at = _sanitize_published_at(published_at, fetched)
     # SMA-695: normalize the URL (utm_*/fragment stripped) so re-posts of
@@ -345,6 +354,16 @@ def upsert_headline(continent, region, country, title, summary, url, source, pub
                     " WHERE url = ? AND country = ? AND categories IS NULL",
                     (categories, url, country),
                 )
+            if feed_url:
+                # SMA-1054: stamp (or re-stamp, after a feed URL change) the
+                # feed a stored story is still being served by. Same source
+                # only: UNIQUE(url, country) keeps the first source's row.
+                conn.execute(
+                    "UPDATE headlines SET feed_url = ?"
+                    " WHERE url = ? AND country = ? AND source = ?"
+                    " AND (feed_url IS NULL OR feed_url != ?)",
+                    (feed_url, url, country, source, feed_url),
+                )
             if title_norm:
                 dupe = conn.execute(
                     "SELECT 1 FROM headlines WHERE country = ? AND title_norm = ?"
@@ -357,10 +376,10 @@ def upsert_headline(continent, region, country, title, summary, url, source, pub
             conn.execute(
                 """INSERT OR IGNORE INTO headlines
                    (continent, region, title, summary, url, source, published_at, fetched_at, country, title_norm, image_url,
-                    categories)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    categories, feed_url)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (continent, region, title, summary, url, source, published_at, fetched, country, title_norm,
-                 image_url, categories),
+                 image_url, categories, feed_url),
             )
             conn.commit()
         finally:
@@ -406,6 +425,49 @@ def purge_unknown_continents(valid_slugs):
             deleted = cur.rowcount
             conn.commit()
             return deleted
+        finally:
+            conn.close()
+
+
+def purge_unconfigured_sources(configured, previous=()):
+    """SMA-1054: delete headlines whose source is no longer configured for
+    their country, so a sources.yaml change takes effect on the next
+    startup/crawl instead of after the old rows age out of the 72h pool.
+
+    `configured` is config.configured_sources() (country -> {source name ->
+    feed URLs}). A row goes when its country has no sources, its source
+    name is not configured for that country (the same name may still serve
+    other countries -- those rows stay), or its feed_url is set and is not
+    one of that source's configured feeds for the country (feed URL
+    changed). Rows with feed_url NULL predate the column and are kept,
+    except for `previous` -- (country, source name) pairs with a
+    `previous_url:` whose new feed was just crawled: their NULL rows were
+    not re-stamped by that crawl, so they came from the old feed. Returns rows deleted.
+    """
+    if not configured:
+        return 0  # never wipe the table on an empty/broken config
+    legacy = set(previous)
+    with _lock:
+        conn = _connect()
+        try:
+            doomed = []
+            for row in conn.execute(
+                    "SELECT id, country, source, feed_url FROM headlines"):
+                feeds = configured.get(row["country"], {}).get(row["source"])
+                if feeds is None:
+                    doomed.append(row["id"])
+                elif row["feed_url"] is None:
+                    if (row["country"], row["source"]) in legacy:
+                        doomed.append(row["id"])
+                elif row["feed_url"] not in feeds:
+                    doomed.append(row["id"])
+            for i in range(0, len(doomed), 500):
+                chunk = doomed[i:i + 500]
+                conn.execute(
+                    "DELETE FROM headlines WHERE id IN ({})".format(
+                        ",".join("?" for _ in chunk)), chunk)
+            conn.commit()
+            return len(doomed)
         finally:
             conn.close()
 

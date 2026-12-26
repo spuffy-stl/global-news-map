@@ -113,6 +113,10 @@ continents:
               # unreachable when this was checked.
               - name: Confidencial
                 url: https://confidencial.digital/noticias/feed/
+                # SMA-1054: old main-feed rows (Opinión / Mundo / Revista Niú)
+                # predate feed_url tracking; this purges them after the next
+                # crawl. Remove once deployed and crawled.
+                previous_url: https://confidencial.digital/feed/
                 lang: es
           - name: Costa Rica
             sources:

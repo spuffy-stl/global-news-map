@@ -328,6 +328,15 @@ async def lifespan(app: FastAPI):
     purged = db.purge_unknown_continents(CONTINENT_SLUGS)
     if purged:
         log.info("startup purge removed %d headlines with retired continent slugs", purged)
+    # SMA-1054: same for sources removed from sources.yaml (or rows from a
+    # feed URL that changed), so a config deploy clears them from panels at
+    # once instead of after the 72h pool ages them out. crawl_all() repeats it.
+    try:
+        removed = db.purge_unconfigured_sources(config.configured_sources())
+        if removed:
+            log.info("startup purge removed %d headlines from unconfigured sources", removed)
+    except Exception:
+        log.exception("unconfigured-source purge failed")
     # Every-6-hours crawl per continent, staggered by 1h across continents
     # (SMA-632, building on SMA-576): the burst schedule fetched all 6
     # continents within ~10 minutes, so the newest-region age in
