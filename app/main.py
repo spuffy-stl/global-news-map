@@ -402,6 +402,51 @@ class HeadAsGetMiddleware:
 HEAD_SCOPE_KEY = "gnm.head_request"
 app.add_middleware(HeadAsGetMiddleware)
 
+# SMA-1057: edge caching for HTML. Pages were sent with no Cache-Control
+# (Cloudflare: DYNAMIC, ~1s TTFB). Only HTML that is byte-identical for every
+# visitor of a URL may be cached in a shared cache, because Cloudflare ignores
+# Vary (except Accept-Encoding): one cached copy per URL is served to all.
+# - /top, /world-in-5: fixed English, read nothing from the request -> public.
+# - /, /country, /region, /story (_html): with translation on, the language
+#   comes from the gnm_lang cookie, Accept-Language or CF-IPCountry on the
+#   SAME URL. Any cached copy (English included) would be served to visitors
+#   of every other language, so these stay out of shared caches ("private,
+#   no-cache"); with translation off they are English for everyone -> public.
+# 5 min at the edge + 10 min stale-while-revalidate is well inside the 6h
+# crawl cadence. Never public: /api/* and any response carrying Set-Cookie
+# (enforced by CachePolicyGuardMiddleware below).
+HTML_CACHE_PUBLIC = "public, s-maxage=300, stale-while-revalidate=600"
+HTML_CACHE_PRIVATE = "private, no-cache"
+
+
+class CachePolicyGuardMiddleware:
+    """SMA-1057: a public Cache-Control never leaves on /api/* or alongside
+    Set-Cookie — such responses are downgraded to "private, no-store"."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        is_api = scope["path"].startswith("/api/")
+
+        async def guarded_send(message):
+            if message["type"] == "http.response.start":
+                headers = message.get("headers", [])
+                public = any(k.lower() == b"cache-control" and b"public" in v.lower()
+                             for k, v in headers)
+                if public and (is_api or any(k.lower() == b"set-cookie" for k, _ in headers)):
+                    headers = [(k, v) for k, v in headers if k.lower() != b"cache-control"]
+                    headers.append((b"cache-control", b"private, no-store"))
+                    message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, guarded_send)
+
+
+app.add_middleware(CachePolicyGuardMiddleware)
+
 STATIC_DIR = os.path.join(config.APP_DIR, "static")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
@@ -482,12 +527,15 @@ def _api_lang(lang):
 
 def _html(page, lang):
     """HTMLResponse; with translation on, the page varies by the inputs
-    detect_lang() reads, so shared caches must key on them."""
+    detect_lang() reads, so shared caches must key on them. SMA-1057:
+    Cloudflare cannot key on them (it ignores Vary), so the language-
+    negotiated page is kept out of shared caches; English-only is public."""
     if not config.TRANSLATION_ENABLED:
-        return HTMLResponse(page)
+        return HTMLResponse(page, headers={"Cache-Control": HTML_CACHE_PUBLIC})
     return HTMLResponse(page, headers={
         "Vary": "Accept-Language, Cookie, CF-IPCountry",
         "Content-Language": lang,
+        "Cache-Control": HTML_CACHE_PRIVATE,
     })
 
 
@@ -1066,7 +1114,7 @@ footer {{ margin-top: 24px; font-size: 0.8rem; color: #666; }}
 Headlines belong to their publishers and link out to the original articles.</footer>
 </body>
 </html>"""
-    return HTMLResponse(page)
+    return HTMLResponse(page, headers={"Cache-Control": HTML_CACHE_PUBLIC})
 
 
 WORLD5_N = 5
@@ -1290,7 +1338,7 @@ h1 {{ font-size: 28px; margin: 22px 0 4px; letter-spacing: -0.01em; }}
 </script>
 </body>
 </html>"""
-    return HTMLResponse(page)
+    return HTMLResponse(page, headers={"Cache-Control": HTML_CACHE_PUBLIC})
 
 
 def _latest_fetched(items):
