@@ -78,7 +78,6 @@ class FeedFetchOptionsTest(unittest.TestCase):
         feeds = {f["name"]: f for f in config.iter_feeds()}
         self.assertEqual(feeds["CBC"]["user_agent"], "GlobalNewsMap/1.0")
         self.assertTrue(feeds["Khaleej Times"]["stdlib_tls"])
-        self.assertEqual(feeds["Diario Co Latino"]["timeout"], 75)
         self.assertEqual(feeds["FBC News"]["timeout"], 45)  # SMA-996
         self.assertEqual(feeds["Kathmandu Post"]["timeout"], 45)  # SMA-1002
         self.assertEqual(feeds["Tasnim News"]["attempts"], 3)
@@ -103,6 +102,22 @@ class FeedFetchOptionsTest(unittest.TestCase):
         self.assertIn("https://www.expansao.co.ao/rss", urls)
         self.assertNotIn("https://correiokianda.info/feed/", urls)
         self.assertGreaterEqual(len(angola), 2)
+
+    def _country_urls(self, country):
+        return {f["url"] for f in config.iter_feeds()
+                if any(s["country"] == country for s in f["subscribers"])}
+
+    def test_el_salvador_sources(self):
+        # SMA-1054: El Diario de Hoy replaces Diario Co Latino.
+        urls = self._country_urls("El Salvador")
+        self.assertIn("https://www.eldiariodehoy.com/feed/", urls)
+        self.assertIn("https://www.lapagina.com.sv/feed/", urls)
+        self.assertNotIn("https://www.diariocolatino.com/feed/", urls)
+
+    def test_nicaragua_uses_confidencial_news_section(self):
+        # SMA-1054: the main feed is mostly opinion / world news.
+        urls = self._country_urls("Nicaragua")
+        self.assertEqual(urls, {"https://confidencial.digital/noticias/feed/"})
 
 
 if __name__ == "__main__":
