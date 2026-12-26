@@ -13,7 +13,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 
-from . import config
+from . import config, ranking
 from .textclean import (
     clean_summary,
     clean_title,
@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS headlines (
     fetched_at TEXT NOT NULL,
     title_norm TEXT,
     image_url TEXT,
+    categories TEXT,
     UNIQUE(url, country)
 );
 """
@@ -158,6 +159,10 @@ def _migrate(conn):
         # SMA-1051: story image from the feed (OG preview on /story/<id>).
         # Existing rows stay NULL until re-crawled; upsert backfills them.
         conn.execute("ALTER TABLE headlines ADD COLUMN image_url TEXT")
+    if "categories" not in cols:
+        # SMA-1054: feed <category> tags (ranking.normalize_categories).
+        # Existing rows stay NULL (scored as uncategorized) until re-crawled.
+        conn.execute("ALTER TABLE headlines ADD COLUMN categories TEXT")
     _migrate_uniqueness(conn)
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_headlines_country_fetched "
@@ -203,13 +208,14 @@ def _migrate_uniqueness(conn):
             fetched_at TEXT NOT NULL,
             title_norm TEXT,
             image_url TEXT,
+            categories TEXT,
             UNIQUE(url, country)
         )"""
     )
     conn.execute(
         """INSERT INTO headlines_new
-           (id, continent, region, country, title, summary, url, source, published_at, fetched_at, title_norm, image_url)
-           SELECT id, continent, region, country, title, summary, url, source, published_at, fetched_at, title_norm, image_url
+           (id, continent, region, country, title, summary, url, source, published_at, fetched_at, title_norm, image_url, categories)
+           SELECT id, continent, region, country, title, summary, url, source, published_at, fetched_at, title_norm, image_url, categories
            FROM headlines"""
     )
     conn.execute("DROP TABLE headlines")
@@ -308,7 +314,7 @@ def clean_stored_text():
 
 
 def upsert_headline(continent, region, country, title, summary, url, source, published_at,
-                    image_url=None):
+                    image_url=None, categories=None):
     fetched = utcnow_iso()
     published_at = _sanitize_published_at(published_at, fetched)
     # SMA-695: normalize the URL (utm_*/fragment stripped) so re-posts of
@@ -331,6 +337,14 @@ def upsert_headline(continent, region, country, title, summary, url, source, pub
                     " WHERE url = ? AND country = ? AND image_url IS NULL",
                     (image_url, url, country),
                 )
+            if categories:
+                # SMA-1054: same backfill for feed categories, so stories
+                # stored before category capture get scored on re-crawl.
+                conn.execute(
+                    "UPDATE headlines SET categories = ?"
+                    " WHERE url = ? AND country = ? AND categories IS NULL",
+                    (categories, url, country),
+                )
             if title_norm:
                 dupe = conn.execute(
                     "SELECT 1 FROM headlines WHERE country = ? AND title_norm = ?"
@@ -342,10 +356,11 @@ def upsert_headline(continent, region, country, title, summary, url, source, pub
                     return
             conn.execute(
                 """INSERT OR IGNORE INTO headlines
-                   (continent, region, title, summary, url, source, published_at, fetched_at, country, title_norm, image_url)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   (continent, region, title, summary, url, source, published_at, fetched_at, country, title_norm, image_url,
+                    categories)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (continent, region, title, summary, url, source, published_at, fetched, country, title_norm,
-                 image_url),
+                 image_url, categories),
             )
             conn.commit()
         finally:
@@ -453,9 +468,15 @@ def _mix_panel(pool, limit, per_country_cap=None):
       pool's newest story stays first). A source at the ~40% soft cap
       yields while another under-cap source still has stories — dominance
       survives only when the alternatives literally run out.
+
+    SMA-1054: the pool now arrives score-ordered (ranking.rank) rather
+    than recency-ordered — every rule above holds with "best" in place of
+    "newest". Opinion pieces (ranking.is_opinion) are held out of the main
+    selection and backfill last, after country-capped rows, so they never
+    take a top slot but a thin pool still fills the panel.
     """
     seen_titles = set()
-    rows, country_deferred = [], []
+    rows, country_deferred, opinion_deferred = [], [], []
     per_country_seen = {}
     for row in pool:
         norm = row.get("title_norm") or normalize_title(row.get("title") or "")
@@ -469,6 +490,9 @@ def _mix_panel(pool, limit, per_country_cap=None):
             if per_country_seen[c] > per_country_cap:
                 country_deferred.append(row)
                 continue
+        if ranking.is_opinion(row):
+            opinion_deferred.append(row)
+            continue
         rows.append(row)
 
     buckets, order = {}, []
@@ -503,7 +527,7 @@ def _mix_panel(pool, limit, per_country_cap=None):
             progressed = True
         if not progressed:
             break
-    for row in country_deferred:
+    for row in country_deferred + opinion_deferred:
         if len(picked) >= limit:
             break
         picked.append(row)
@@ -512,7 +536,9 @@ def _mix_panel(pool, limit, per_country_cap=None):
 
 def get_headlines(level, key, limit=10):
     """level: 'continent' | 'region' | 'country'. Fresh stories only
-    (SMA-692 — see _FRESH_PREDICATE), source-mixed (SMA-695)."""
+    (SMA-692 — see _FRESH_PREDICATE), source-mixed (SMA-695). The recency
+    pool is re-ordered by ranking.score (SMA-1054: recency decay + feed
+    category adjustments) before mixing."""
     if level not in ("continent", "region", "country"):
         raise ValueError("bad level")
     cut_fresh, cut_fallback = _fresh_cutoffs()
@@ -522,7 +548,7 @@ def get_headlines(level, key, limit=10):
         try:
             cur = conn.execute(
                 "SELECT id, continent, region, country, title, summary, url, source,"
-                " published_at, fetched_at, title_norm FROM headlines WHERE {} = ?"
+                " published_at, fetched_at, title_norm, categories FROM headlines WHERE {} = ?"
                 " AND {}"
                 " ORDER BY COALESCE(published_at, fetched_at) DESC, id DESC LIMIT ?".format(
                     level, _FRESH_PREDICATE
@@ -533,9 +559,10 @@ def get_headlines(level, key, limit=10):
         finally:
             conn.close()
     per_country_cap = None if level == "country" else max(2, limit // 3)
-    mixed = _mix_panel(pool, limit, per_country_cap=per_country_cap)
+    mixed = _mix_panel(ranking.rank(pool), limit, per_country_cap=per_country_cap)
     for row in mixed:
         row.pop("title_norm", None)  # internal dedupe key, not API surface
+        row.pop("categories", None)  # internal ranking input
     return mixed
 
 
@@ -566,6 +593,10 @@ def get_top_headlines(limit=15):
     titles are deferred to the backfill so the list opens in a script most
     visitors can read; they still fill the list when Latin-script stories
     run short.
+
+    SMA-1054: within the dated and undated groups the pool is ordered by
+    ranking.score instead of raw recency, and opinion pieces are deferred
+    to the backfill like non-Latin titles (non-opinion backfill first).
     """
     pool_limit = max(limit * 20, 100)
     cut_fresh, _ = _fresh_cutoffs()
@@ -574,7 +605,7 @@ def get_top_headlines(limit=15):
         try:
             cur = conn.execute(
                 "SELECT id, continent, region, country, title, summary, url, source,"
-                " published_at, fetched_at FROM headlines"
+                " published_at, fetched_at, categories FROM headlines"
                 " WHERE COALESCE(published_at, fetched_at) >= ?"
                 " ORDER BY (published_at IS NULL) ASC,"
                 " COALESCE(published_at, fetched_at) DESC, id DESC LIMIT ?",
@@ -583,6 +614,12 @@ def get_top_headlines(limit=15):
             pool = [dict(r) for r in cur.fetchall()]
         finally:
             conn.close()
+    now = datetime.now(timezone.utc)
+    pool = (ranking.rank([r for r in pool if r.get("published_at")], now)
+            + ranking.rank([r for r in pool if not r.get("published_at")], now))
+    for row in pool:
+        row["_opinion"] = ranking.is_opinion(row)
+        row.pop("categories", None)  # internal ranking input
     picked, deferred = [], []
     per_country, per_source, per_continent = {}, {}, {}
     seen_titles = set()
@@ -590,7 +627,7 @@ def get_top_headlines(limit=15):
         norm = normalize_title(row.get("title") or "")
         if norm and norm in seen_titles:
             continue  # duplicate title never appears twice
-        if is_non_latin(row.get("title") or ""):
+        if row["_opinion"] or is_non_latin(row.get("title") or ""):
             deferred.append(row)
             continue
         c, s = row.get("country"), row.get("source")
@@ -607,9 +644,10 @@ def get_top_headlines(limit=15):
             per_source[s] = per_source.get(s, 0) + 1
             per_continent[cont] = per_continent.get(cont, 0) + 1
             if len(picked) >= limit:
-                return picked
+                break
         else:
             deferred.append(row)
+    deferred.sort(key=lambda r: r["_opinion"])  # stable: opinion backfills last
     for row in deferred:
         if len(picked) >= limit:
             break
@@ -619,6 +657,8 @@ def get_top_headlines(limit=15):
         if norm:
             seen_titles.add(norm)
         picked.append(row)
+    for row in picked:
+        row.pop("_opinion", None)
     return picked
 
 

@@ -21,6 +21,7 @@ import requests
 from requests.adapters import HTTPAdapter
 
 from . import config, db
+from .ranking import entry_categories
 from .textclean import clean_summary, clean_title
 
 log = logging.getLogger("global-news-map.crawler")
@@ -193,6 +194,8 @@ def crawl_feed(feed):
                 "url": link,
                 "published_at": _published_iso(entry),
                 "image_url": image_url,
+                # SMA-1054: feed section tags drive headline scoring.
+                "categories": entry_categories(entry),
             }
         )
     time.sleep(1)  # be polite to publishers
@@ -258,6 +261,7 @@ def crawl_all(continents=None):
                     source=sub["source_name"],
                     published_at=item["published_at"],
                     image_url=item.get("image_url"),
+                    categories=item.get("categories"),
                 )
             key = (sub["continent"], sub["country"])
             counts[key] = counts.get(key, 0) + len(items)
