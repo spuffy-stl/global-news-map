@@ -13,7 +13,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 
-from . import config, ranking
+from . import config, corroboration, ranking
 from .textclean import (
     clean_summary,
     clean_title,
@@ -538,7 +538,10 @@ def get_headlines(level, key, limit=10):
     """level: 'continent' | 'region' | 'country'. Fresh stories only
     (SMA-692 — see _FRESH_PREDICATE), source-mixed (SMA-695). The recency
     pool is re-ordered by ranking.score (SMA-1054: recency decay + feed
-    category adjustments) before mixing."""
+    category adjustments) before mixing. SMA-1054 PR C: near-duplicate
+    stories from several feeds collapse to one representative per country,
+    and stories corroborated by 2+ distinct sources get a score boost
+    (app/corroboration.py)."""
     if level not in ("continent", "region", "country"):
         raise ValueError("bad level")
     cut_fresh, cut_fallback = _fresh_cutoffs()
@@ -559,7 +562,7 @@ def get_headlines(level, key, limit=10):
         finally:
             conn.close()
     per_country_cap = None if level == "country" else max(2, limit // 3)
-    mixed = _mix_panel(ranking.rank(pool), limit, per_country_cap=per_country_cap)
+    mixed = _mix_panel(corroboration.corroborate(pool), limit, per_country_cap=per_country_cap)
     for row in mixed:
         row.pop("title_norm", None)  # internal dedupe key, not API surface
         row.pop("categories", None)  # internal ranking input
@@ -597,6 +600,8 @@ def get_top_headlines(limit=15):
     SMA-1054: within the dated and undated groups the pool is ordered by
     ranking.score instead of raw recency, and opinion pieces are deferred
     to the backfill like non-Latin titles (non-opinion backfill first).
+    PR C: corroboration boost + near-duplicate merge (per country) within
+    each group, as in get_headlines.
     """
     pool_limit = max(limit * 20, 100)
     cut_fresh, _ = _fresh_cutoffs()
@@ -615,8 +620,8 @@ def get_top_headlines(limit=15):
         finally:
             conn.close()
     now = datetime.now(timezone.utc)
-    pool = (ranking.rank([r for r in pool if r.get("published_at")], now)
-            + ranking.rank([r for r in pool if not r.get("published_at")], now))
+    pool = (corroboration.corroborate([r for r in pool if r.get("published_at")], now)
+            + corroboration.corroborate([r for r in pool if not r.get("published_at")], now))
     for row in pool:
         row["_opinion"] = ranking.is_opinion(row)
         row.pop("categories", None)  # internal ranking input
