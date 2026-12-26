@@ -69,6 +69,63 @@ def rows(report):
     return out
 
 
+# SMA-1056: likely-human segment. Desktop · Direct sessions run ~2% engaged
+# (bot traffic) and dilute the raw totals; mobile and referral channels engage
+# normally. GA has no per-session "engaged" dimension, so the rule is applied
+# client-side from two filtered queries (see likely_human()).
+HUMAN_RANGES = [("yesterday", "yesterday", "yesterday"),
+                ("last7", "7daysAgo", "yesterday")]
+HUMAN_METRICS = ["activeUsers", "sessions", "engagedSessions"]
+HUMAN_RULE = ("likely-human = all sessions EXCEPT non-engaged sessions with "
+              "deviceCategory=desktop AND sessionDefaultChannelGroup=Direct. "
+              "Sessions/engaged are exact; users = users outside desktop·Direct "
+              "+ desktop·Direct engaged sessions (upper bound: GA can't "
+              "dedupe those users per session)")
+_DESKTOP_DIRECT = {"andGroup": {"expressions": [
+    {"filter": {"fieldName": "deviceCategory",
+                "stringFilter": {"value": "desktop"}}},
+    {"filter": {"fieldName": "sessionDefaultChannelGroup",
+                "stringFilter": {"value": "Direct"}}},
+]}}
+
+
+def human_body(desktop_direct):
+    """Report body for either side of the segment: desktop·Direct only
+    (desktop_direct=True) or everything else. Two dateRanges in one request,
+    so GA dedupes users within each range and adds a dateRange dimension."""
+    filt = _DESKTOP_DIRECT if desktop_direct else {"notExpression": _DESKTOP_DIRECT}
+    return {
+        "dateRanges": [{"startDate": s, "endDate": e, "name": n}
+                       for n, s, e in HUMAN_RANGES],
+        "metrics": [{"name": m} for m in HUMAN_METRICS],
+        "dimensionFilter": filt,
+    }
+
+
+def by_range(report):
+    """{range name: [users, sessions, engaged]} from a human_body() report;
+    a range with no rows (no traffic) is all zeros."""
+    out = {n: [0, 0, 0] for n, _, _ in HUMAN_RANGES}
+    for dims, vals in rows(report):
+        if dims and dims[-1] in out:
+            out[dims[-1]] = [int(v) for v in vals]
+    return out
+
+
+def likely_human(rest, dd):
+    """Combine the two sides into the segment, per range.
+    rest = everything outside desktop·Direct (kept whole); dd = desktop·Direct
+    (only its engaged sessions are kept). Returns
+    {range: {"users", "sessions", "engaged", "dropped"}}."""
+    out = {}
+    for n in rest:
+        r_users, r_sess, r_eng = rest[n]
+        _, d_sess, d_eng = dd.get(n, [0, 0, 0])
+        out[n] = {"users": r_users + d_eng, "sessions": r_sess + d_eng,
+                  "engaged": r_eng + d_eng, "dropped": d_sess - d_eng}
+    return out
+
+
 def main():
     with open(CONFIG) as f:
         pid = json.load(f)["property_id"]
@@ -162,6 +219,13 @@ def main():
         devchan_fallback = str(e)
         devchan_body["dimensions"] = [{"name": "deviceCategory"}]
         devchan = run_report(token, pid, devchan_body)
+    # SMA-1056: likely-human segment (never blocks the rest of the report).
+    human, human_err = None, None
+    try:
+        human = likely_human(by_range(run_report(token, pid, human_body(False))),
+                             by_range(run_report(token, pid, human_body(True))))
+    except RuntimeError as e:
+        human_err = str(e)
 
     days = rows(daily)
     tot = [0, 0, 0, 0]
@@ -175,6 +239,7 @@ def main():
                  f"**{y[1]}** sessions, **{y[2]}** engaged sessions, **{y[3]}** page views.")
     lines.append(f"Last 7 days: **{tot[0]}** users, **{tot[1]}** sessions, "
                  f"**{tot[2]}** engaged sessions, **{tot[3]}** page views.")
+    lines.extend(human_lines(human, human_err))
     lines.append("")
     lines.append("Daily active users (last 7 days):")
     for dims, vals in days:
@@ -241,6 +306,23 @@ def main():
     lines.append("## Search Console — globalnewsmap.net (last 7d)")
     lines.extend(sc_section())
     print("\n".join(lines))
+
+
+def human_lines(human, err=None):
+    """SMA-1056: the likely-human lines printed under the raw totals."""
+    if human is None:
+        return [f"Likely-human segment: unavailable ({(err or '')[:120]})"]
+    out = []
+    for n, label in (("yesterday", "Likely-human yesterday"),
+                     ("last7", "Likely-human last 7 days")):
+        h = human[n]
+        rate = f"{h['engaged'] / h['sessions']:.0%}" if h["sessions"] else "n/a"
+        out.append(f"{label}: **{h['users']}** users, **{h['sessions']}** "
+                   f"sessions, **{h['engaged']}** engaged sessions "
+                   f"({rate} engagement rate; {h['dropped']} desktop·Direct "
+                   f"non-engaged sessions excluded).")
+    out.append(f"Segment rule: {HUMAN_RULE}.")
+    return out
 
 
 def _snapshot_age_h(snap_path):
