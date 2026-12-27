@@ -607,7 +607,7 @@ def get_headlines(level, key, limit=10):
     if level not in ("continent", "region", "country"):
         raise ValueError("bad level")
     cut_fresh, cut_fallback = _fresh_cutoffs()
-    pool_limit = max(limit * 10, 60)
+    pool_limit = _pool_limit(limit)
     with _lock:
         conn = _connect()
         try:
@@ -624,7 +624,21 @@ def get_headlines(level, key, limit=10):
         finally:
             conn.close()
     per_country_cap = None if level == "country" else max(2, limit // 3)
-    mixed = _mix_panel(corroboration.corroborate(pool), limit, per_country_cap=per_country_cap)
+    return _rank_panel(pool, limit, per_country_cap=per_country_cap)
+
+
+def _pool_limit(limit):
+    """Recency pool size a panel of `limit` stories is ranked from."""
+    return max(limit * 10, 60)
+
+
+def _rank_panel(pool, limit, per_country_cap=None, now=None):
+    """Recency-ordered pool -> ranked, source-mixed panel (SMA-1054):
+    corroboration merge/boost + ranking.score, then _mix_panel. Internal
+    ranking fields are stripped from the returned rows. Shared by the
+    story panels and /llms-full.txt (SMA-1061) so both rank identically."""
+    mixed = _mix_panel(corroboration.corroborate(pool, now), limit,
+                       per_country_cap=per_country_cap)
     for row in mixed:
         row.pop("title_norm", None)  # internal dedupe key, not API surface
         row.pop("categories", None)  # internal ranking input
@@ -730,20 +744,25 @@ def get_top_headlines(limit=15):
 
 
 def get_headlines_by_country(limit_per_country=3):
-    """ADMIN name -> up to `limit_per_country` freshest headlines (SMA-810).
+    """ADMIN name -> up to `limit_per_country` top headlines (SMA-810).
 
     One query over the same freshness window as get_headlines (SMA-692),
     grouped in code — feeds /llms-full.txt so AI assistants get citable
     per-country story content, not just links. Countries with no fresh
     stories are absent from the result (the caller lists them as empty).
+
+    SMA-1061: each country's group is ranked exactly like its country page
+    (get_headlines level='country'): the same recency pool size, then
+    _rank_panel — opinion deferral, category boosts, recency decay and
+    corroboration/near-duplicate merging — instead of pure recency.
     """
     cut_fresh, cut_fallback = _fresh_cutoffs()
     with _lock:
         conn = _connect()
         try:
             cur = conn.execute(
-                "SELECT continent, region, country, title, summary, url, source,"
-                " published_at, fetched_at FROM headlines WHERE "
+                "SELECT id, continent, region, country, title, summary, url, source,"
+                " published_at, fetched_at, title_norm, categories FROM headlines WHERE "
                 + _FRESH_PREDICATE
                 + " ORDER BY country ASC,"
                 " COALESCE(published_at, fetched_at) DESC, id DESC",
@@ -752,13 +771,17 @@ def get_headlines_by_country(limit_per_country=3):
             rows = [dict(r) for r in cur.fetchall()]
         finally:
             conn.close()
-    grouped = {}
+    pool_limit = _pool_limit(limit_per_country)
+    pools = {}
     for row in rows:
-        country = row.get("country") or ""
-        items = grouped.setdefault(country, [])
-        if len(items) < limit_per_country:
+        items = pools.setdefault(row.get("country") or "", [])
+        if len(items) < pool_limit:
             items.append(row)
-    return grouped
+    now = datetime.now(timezone.utc)
+    return {
+        country: _rank_panel(pool, limit_per_country, now=now)
+        for country, pool in pools.items()
+    }
 
 
 def get_status():
@@ -1093,6 +1116,22 @@ def get_country_counts():
                 (cut_fresh, cut_fallback, cut_fresh),
             )
             return {r["country"]: r["count"] for r in cur.fetchall()}
+        finally:
+            conn.close()
+
+
+def get_country_lastmod():
+    """ADMIN name -> newest headline timestamp, COALESCE(published_at,
+    fetched_at) (SMA-1062: per-page sitemap <lastmod>). Every row counts;
+    for any country with fresh stories the max is a fresh row anyway."""
+    with _lock:
+        conn = _connect()
+        try:
+            cur = conn.execute(
+                "SELECT country, MAX(COALESCE(published_at, fetched_at)) AS latest"
+                " FROM headlines WHERE country != '' GROUP BY country"
+            )
+            return {r["country"]: r["latest"] for r in cur.fetchall() if r["latest"]}
         finally:
             conn.close()
 
