@@ -1120,6 +1120,22 @@ def get_country_counts():
             conn.close()
 
 
+def get_country_lastmod():
+    """ADMIN name -> newest headline timestamp, COALESCE(published_at,
+    fetched_at) (SMA-1062: per-page sitemap <lastmod>). Every row counts;
+    for any country with fresh stories the max is a fresh row anyway."""
+    with _lock:
+        conn = _connect()
+        try:
+            cur = conn.execute(
+                "SELECT country, MAX(COALESCE(published_at, fetched_at)) AS latest"
+                " FROM headlines WHERE country != '' GROUP BY country"
+            )
+            return {r["country"]: r["latest"] for r in cur.fetchall() if r["latest"]}
+        finally:
+            conn.close()
+
+
 # --- Failed story searches (SMA-714) ---------------------------------------
 # Note: the server sees every story-search query, including ones that matched
 # a place client-side, so this aggregate is a superset of GA's

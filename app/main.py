@@ -905,8 +905,25 @@ def sitemap():
         "/region/" + slug for slug in sorted(_SLUG_TO_REGION)
         if slug in live_regions
     ]
+    # SMA-1062: country/region pages carry their own newest headline time
+    # (a region's is its newest country's); `/`, `/top`, `/world-in-5` keep
+    # the global latest fetch. A page with no headlines falls back to the
+    # global value, and no per-page value may run past it (published_at can
+    # sit up to 1h ahead, SMA-693) — a sitemap date must not be in the future.
+    page_lastmod = {}
+    country_latest = db.get_country_lastmod()
+    for _c, region, country in config.iter_countries():
+        latest = country_latest.get(country["name"])
+        if not latest:
+            continue
+        latest = min(latest, lastmod)
+        page_lastmod["/country/" + country_slug(country["name"])] = latest
+        key = "/region/" + region["slug"]
+        if latest > page_lastmod.get(key, ""):
+            page_lastmod[key] = latest
     urls = "".join(
-        f'  <url><loc>{base}{path}</loc><lastmod>{lastmod}</lastmod></url>\n'
+        f'  <url><loc>{base}{path}</loc>'
+        f'<lastmod>{page_lastmod.get(path, lastmod)}</lastmod></url>\n'
         for path in ["/", "/top", "/world-in-5"] + country_paths + region_paths
     )
     xml = (
