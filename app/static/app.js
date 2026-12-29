@@ -1929,4 +1929,15 @@
     }
     console.error(err);
   });
+
+  // SMA-1070: installable PWA. The worker only caches /static/* assets (see
+  // /sw.js); it is registered after load so it never competes with the
+  // first headline fetch, and only on secure origins (https or localhost).
+  if ("serviceWorker" in navigator &&
+      (location.protocol === "https:" || location.hostname === "localhost" ||
+       location.hostname === "127.0.0.1")) {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("/sw.js").catch(function () {});
+    });
+  }
 })();
