@@ -22,12 +22,10 @@ SCOPES = ["https://www.googleapis.com/auth/analytics.readonly"]
 EVENTS = ["select_region", "click_story",
           "stories_shown",  # SMA-460: impression events for story CTR
           # SMA-800: share_country dropped too — the panel Share button was retired (zero uses).
-          # SMA-757: share_story (SMA-513 per-story affordance) and the
-          # share_nudge_* funnel (SMA-617) are DELIBERATELY absent — both
-          # surfaces were removed (per-card share UI in SMA-690, post-click
-          # nudge per the app.js:822 note), so no code path can fire them
-          # and their permanent 0s kept sending the loop on ghost hunts.
-          # Re-add only if a share surface that fires them ships again.
+          # SMA-757 dropped share_story while no surface could fire it; SMA-1051
+          # brought a per-story Share back (card + /story/<id>), so it is listed
+          # again below. The share_nudge_* funnel (SMA-617) stays absent — the
+          # post-click nudge is gone (app.js note), so it can only read 0.
           "select_world", "select_continent", "select_country",
           "return_visit", "return_badge_click",  # SMA-497: return-hook reach
           "hook_shown",  # SMA-582: hook impression (funnel denominator)
@@ -35,9 +33,48 @@ EVENTS = ["select_region", "click_story",
           "search_country", "reset_zoom",  # SMA-579: topbar search + map reset usage
           "search_focus", "search_no_results",  # SMA-599: search funnel denominator + failed queries
           "search_story",  # SMA-691: story picks from headline search (vs search_country place picks)
+          "trending_click",  # SMA-835: homepage trending-countries strip
+          "world_list_cta_click",  # SMA-849: end-of-world-list CTA
+          # SMA-1065: retention funnel (shipped Dec 25), read together:
+          "follow_prompt_shown", "follow_prompt_dismissed",  # SMA-1049: read-depth follow prompt
           "follow_country", "unfollow_country",  # SMA-927: country-follow uptake
           "follow_strip_shown", "follow_strip_click",  # SMA-927: homepage follow-strip funnel
+          "expand_summary",  # SMA-1050: country-card summary expander
+          "share_story",  # SMA-1051: per-story share (card + /story/<id> page)
+          "world5_view", "world5_share", "world5_country_click",  # SMA-1049: /world-in-5 page (inline ga() in app/main.py)
           ]  # SMA-489: full drill-down funnel per view level
+
+# SMA-1065: custom events are read for yesterday AND the last 7 days, in one
+# request (two named dateRanges; GA appends a dateRange dimension).
+EVENT_RANGES = [("yesterday", "yesterday", "yesterday"),
+                ("last7", "7daysAgo", "yesterday")]
+
+
+def events_body():
+    return {
+        "dateRanges": [{"startDate": s, "endDate": e, "name": n}
+                       for n, s, e in EVENT_RANGES],
+        "dimensions": [{"name": "eventName"}],
+        "metrics": [{"name": "eventCount"}],
+        "dimensionFilter": {"filter": {
+            "fieldName": "eventName",
+            "inListFilter": {"values": EVENTS},
+        }},
+    }
+
+
+def event_counts(report):
+    """{event: {range name: count}} for every EVENTS name (missing = 0)."""
+    out = {ev: {n: 0 for n, _, _ in EVENT_RANGES} for ev in EVENTS}
+    for dims, vals in rows(report):
+        if len(dims) >= 2 and dims[0] in out and dims[-1] in out[dims[0]]:
+            out[dims[0]][dims[-1]] = int(vals[0])
+    return out
+
+
+def event_lines(counts):
+    return [f"- {ev}: {counts[ev]['yesterday']} yesterday, "
+            f"{counts[ev]['last7']} last 7d" for ev in EVENTS]
 
 
 def run_report(token, property_id, body):
@@ -143,15 +180,7 @@ def main():
         "dimensions": [{"name": "newVsReturning"}],
         "metrics": [{"name": "activeUsers"}],
     })
-    events = run_report(token, pid, {
-        "dateRanges": [{"startDate": "7daysAgo", "endDate": "yesterday"}],
-        "dimensions": [{"name": "eventName"}],
-        "metrics": [{"name": "eventCount"}],
-        "dimensionFilter": {"filter": {
-            "fieldName": "eventName",
-            "inListFilter": {"values": EVENTS},
-        }},
-    })
+    events = run_report(token, pid, events_body())
     # SMA-400: device + traffic-source visibility so mobile-UX and SEO-source
     # decisions stop being guesses. SMA-850: + engagedSessions, so the loop can
     # tell whether mobile visitors engage worse than desktop.
@@ -250,10 +279,8 @@ def main():
         label = dims[0] or "(unassigned)"  # SMA-498: GA returns a blank label row
         lines.append(f"- {label}: {vals[0]} users")
     lines.append("")
-    lines.append("Custom events (last 7 days):")
-    seen = {dims[0]: vals[0] for dims, vals in rows(events)}
-    for ev in EVENTS:
-        lines.append(f"- {ev}: {seen.get(ev, '0')}")
+    lines.append("Custom events (yesterday / last 7 days):")
+    lines.extend(event_lines(event_counts(events)))
     lines.append("")
     lines.append("Device category (last 7 days):")
     clicks = {dims[0]: int(vals[0]) for dims, vals in rows(device_clicks)}
