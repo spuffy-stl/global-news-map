@@ -19,7 +19,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import config, crawler, db, i18n, sessions
+from . import config, crawler, db, i18n, indexnow, sessions
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("global-news-map")
@@ -317,10 +317,14 @@ def _share_button(it, lang=i18n.DEFAULT_LANG):
 
 
 def run_crawl(continents=None):
+    changed = set()
     try:
-        crawler.crawl_all(continents=continents)
+        crawler.crawl_all(continents=continents, changed=changed)
     except Exception:
         log.exception("crawl failed")
+    # SMA-1072: one IndexNow ping per crawl for the pages that gained
+    # stories. Off unless INDEXNOW_ENABLED; never raises.
+    indexnow.ping(changed)
 
 
 @asynccontextmanager
@@ -1000,7 +1004,58 @@ def sitemap():
     return Response(content=xml, media_type="application/xml")
 
 
-LLMS_TXT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "llms.txt")
+NEWS_SITEMAP_HOURS = 48    # Google News sitemaps: articles from the last 2 days
+NEWS_SITEMAP_MAX = 1000    # Google News sitemap URL limit
+
+
+@app.get("/sitemap-news.xml")
+def sitemap_news():
+    """Google News sitemap (SMA-1072). <loc> is the story's country page,
+    not /story/<id>: story pages are noindex (SMA-1051 share landings), and
+    a sitemap must not list noindex URLs. A loc may appear only once, so each
+    country with a story in the last 48h gets one entry carrying its newest
+    story's title and date, newest first, capped at NEWS_SITEMAP_MAX."""
+    x = lambda v: xml_escape(str(v or ""), {'"': "&quot;"})
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    try:
+        rows = db.get_recent_by_country(NEWS_SITEMAP_HOURS, NEWS_SITEMAP_MAX)
+    except Exception:
+        log.exception("sitemap-news.xml: db unavailable")
+        rows = []
+    entries = []
+    for row in rows:
+        slug = country_slug(row.get("country") or "")
+        dt = _parse_utc(row.get("ts"))
+        if slug not in _SLUG_TO_COUNTRY or dt is None or not row.get("title"):
+            continue
+        # published_at may sit up to 1h ahead (SMA-693); never publish a future date.
+        published = min(dt, now).isoformat()
+        entries.append(
+            f"  <url><loc>{SITE_URL}/country/{slug}</loc><news:news>"
+            "<news:publication><news:name>Global News Map</news:name>"
+            "<news:language>en</news:language></news:publication>"
+            f"<news:publication_date>{published}</news:publication_date>"
+            f"<news:title>{x(row['title'])}</news:title>"
+            "</news:news></url>\n"
+        )
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" '
+        'xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">\n'
+        + "".join(entries[:NEWS_SITEMAP_MAX])
+        + "</urlset>"
+    )
+    return Response(content=xml, media_type="application/xml")
+
+
+@app.get("/" + indexnow.KEY + ".txt")
+def indexnow_key():
+    """IndexNow key file (SMA-1072): search engines fetch it to confirm the
+    pinging host owns the key. Keys are public by design."""
+    return Response(content=indexnow.KEY, media_type="text/plain; charset=utf-8")
+
+
+LLMS_TXT_PATH =os.path.join(os.path.dirname(os.path.abspath(__file__)), "llms.txt")
 
 
 def _no_feed_line():

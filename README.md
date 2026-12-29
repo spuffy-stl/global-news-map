@@ -108,6 +108,7 @@ Environment variables:
 | `DATA_DIR` | `<repo>/data` | Directory for the SQLite database |
 | `CRAWL_HOUR_UTC` / `CRAWL_MINUTE_UTC` | `13` / `0` | Crawl anchor time in UTC, repeated every 6 hours |
 | `GA_MEASUREMENT_ID` | *(empty)* | Google Analytics 4 measurement ID (e.g. `G-XXXXXXXXXX`). When set, the GA4 `gtag.js` snippet is injected into the page and these events are tracked: `select_region` (with `region`), `click_story` (with `region` and `source`), `refresh_headlines`. When empty, no analytics code is loaded at all. |
+| `INDEXNOW_ENABLED` | *(off)* | SMA-1072: after each crawl, one [IndexNow](https://www.indexnow.org/) POST announcing `/`, `/top`, `/world-in-5` and the country pages that gained stories (`app/indexnow.py`; key file at `/<key>.txt`). Off in tests/dev; `deploy/deploy.sh` turns it on in production (`INDEXNOW_ENABLED=0` to opt out). |
 | `TRANSLATION_ENABLED` | *(off)* | SMA-829 visitor-language UI + lazy headline translation (`app/i18n.py`). Off = English UI, original headlines, no provider calls. In production the translation vars live in the host-only `/opt/news-translation.env` (see `deploy/deploy.sh`). |
 | `TRANSLATION_PROVIDER` | `azure` | `azure`, `google`, or `dev` (offline stub for local testing: no network, prefixes `[<lang>] `). |
 | `AZURE_TRANSLATOR_KEY` / `AZURE_TRANSLATOR_REGION` / `GOOGLE_TRANSLATE_API_KEY` | *(empty)* | Provider credentials. A missing key fails closed (originals served). |

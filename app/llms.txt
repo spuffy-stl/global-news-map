@@ -20,6 +20,9 @@ links out to the original publisher article.
 - RSS feed of the top world headlines: https://globalnewsmap.net/feed.xml
 - Per-country RSS feeds: https://globalnewsmap.net/country/<slug>/feed.xml
   (e.g. https://globalnewsmap.net/country/france/feed.xml)
+- Sitemap: https://globalnewsmap.net/sitemap.xml
+- News sitemap (countries with stories from the last 48 hours, newest first):
+  https://globalnewsmap.net/sitemap-news.xml
 
 ## Data API (JSON, no key required)
 

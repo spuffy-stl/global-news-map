@@ -22,6 +22,7 @@ docker run -d --name newsmap --restart unless-stopped \
   --network newsnet \
   -v /opt/news-data:/srv/data \
   -e "GA_MEASUREMENT_ID=${GA_MEASUREMENT_ID:-}" \
+  -e "INDEXNOW_ENABLED=${INDEXNOW_ENABLED:-1}" \
   ${TRANSLATION_ENV[@]+"${TRANSLATION_ENV[@]}"} \
   newsmap
 

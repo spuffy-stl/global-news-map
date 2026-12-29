@@ -271,6 +271,14 @@ body {
 .follow-prompt .btn.follow { background: #fbbf24; color: #1f1400; border-color: #fbbf24; font-weight: 700; }
 .follow-prompt .btn.follow:hover { background: #fcd34d; }
 .follow-prompt .btn.ghost { color: #fde68a; }
+/* SMA-1075: inline at the top of the panel, desktop readers who scrolled
+   (or clicked a lower story) never saw it — dock it bottom-right on every
+   viewport; the mobile block below stretches it edge to edge. */
+.follow-prompt {
+  position: fixed; right: 16px; bottom: 16px; z-index: 20; margin: 0;
+  width: min(420px, calc(100% - 32px));
+}
+.follow-prompt.done .follow-prompt-actions { display: none; }
 
 /* SMA-1049: header link to the daily /world-in-5 page. */
 .world5-link {
@@ -477,7 +485,7 @@ p.hint.hook {
   .layout { grid-template-columns: minmax(0, 1fr); }
   /* SMA-1049: the follow prompt docks to the bottom of the screen. */
   .follow-prompt {
-    position: fixed; left: 10px; right: 10px; z-index: 20; margin: 0;
+    position: fixed; left: 10px; right: 10px; width: auto; z-index: 20; margin: 0;
     bottom: calc(10px + env(safe-area-inset-bottom, 0px));
   }
   .follow-prompt-actions { flex: 1 1 100%; }
