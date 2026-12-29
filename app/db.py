@@ -372,8 +372,8 @@ def upsert_headline(continent, region, country, title, summary, url, source, pub
                 ).fetchone()
                 if dupe:
                     conn.commit()
-                    return
-            conn.execute(
+                    return False
+            cur = conn.execute(
                 """INSERT OR IGNORE INTO headlines
                    (continent, region, title, summary, url, source, published_at, fetched_at, country, title_norm, image_url,
                     categories, feed_url)
@@ -382,6 +382,7 @@ def upsert_headline(continent, region, country, title, summary, url, source, pub
                  image_url, categories, feed_url),
             )
             conn.commit()
+            return cur.rowcount > 0  # SMA-1072: True = a new story was stored
         finally:
             conn.close()
 
@@ -1132,6 +1133,28 @@ def get_country_lastmod():
                 " FROM headlines WHERE country != '' GROUP BY country"
             )
             return {r["country"]: r["latest"] for r in cur.fetchall() if r["latest"]}
+        finally:
+            conn.close()
+
+
+def get_recent_by_country(hours=48, limit=1000):
+    """Newest headline per country published (or, undated, fetched) within
+    the last `hours`, newest first, at most `limit` countries (SMA-1072:
+    /sitemap-news.xml). Relies on SQLite's bare-column rule: with MAX() the
+    other selected columns come from the row holding the max."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+    with _lock:
+        conn = _connect()
+        try:
+            cur = conn.execute(
+                "SELECT id, country, title, source,"
+                " MAX(COALESCE(published_at, fetched_at)) AS ts"
+                " FROM headlines WHERE country != ''"
+                " AND COALESCE(published_at, fetched_at) >= ?"
+                " GROUP BY country ORDER BY ts DESC LIMIT ?",
+                (cutoff, limit),
+            )
+            return [dict(r) for r in cur.fetchall()]
         finally:
             conn.close()
 

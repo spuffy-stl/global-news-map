@@ -260,17 +260,30 @@
   // localStorage so the same country isn't offered again for
   // FOLLOW_PROMPT_COOLDOWN_MS. Mobile shows it as a bottom card (style.css)
   // so it is visible wherever the reader has scrolled.
+  //
+  // SMA-1075: 13 shown / 0 follows in 7d. On desktop the card sat inline
+  // at the top of the panel, so the scroll trigger (past story 3) and a
+  // click on a lower story revealed it off-screen; a story click opens the
+  // publisher in a new tab, so the click trigger fired while the reader
+  // was away; the 20s dwell trigger fired on idle tabs. Now: the card docks
+  // to the bottom of the screen on every viewport (style.css); a story
+  // click arms the prompt for when the reader comes BACK to this tab
+  // (via="return"; via="click" if the tab never lost focus); the dwell
+  // trigger is gone; the copy names the actual payoff (the homepage strip),
+  // and a follow from the prompt confirms where to find it.
   var FOLLOW_PROMPT_KEY = "gnm_follow_prompted";            // sessionStorage: JSON list of ADMIN names
   var FOLLOW_DISMISS_KEY = "gnm_follow_prompt_dismissed";   // localStorage: {ADMIN: dismissed-at ms}
   var FOLLOW_PROMPT_SESSION_CAP = 2;
   var FOLLOW_PROMPT_COOLDOWN_MS = 7 * 86400 * 1000;
-  var FOLLOW_PROMPT_DWELL_MS = 20000;
+  var FOLLOW_PROMPT_CLICK_WAIT_MS = 1500; // tab still focused this long after a click -> show now
+  var FOLLOW_PROMPT_DONE_MS = 5000;       // follow confirmation stays this long
   var FOLLOW_PROMPT_MIN_READ_MS = 4000; // scroll only counts after this long on the list
   var FOLLOW_PROMPT_DEPTH = 3;          // stories scrolled past
   var followPromptSeen = [];  // in-memory copy if sessionStorage is unavailable
   var followPromptCountry = null;
   var followPromptVia = null;
-  var followReadTimer = null;
+  var followReturnCountry = null; // story clicked here; prompt waits for the reader's return
+  var followDoneTimer = null;
   var followReadCountry = null;
   var followReadSince = 0;
   function followPromptSession() {
@@ -306,6 +319,7 @@
   function hideFollowPrompt() {
     followPromptCountry = null;
     followPromptVia = null;
+    if (followDoneTimer) { clearTimeout(followDoneTimer); followDoneTimer = null; }
     if (followPrompt) followPrompt.classList.add("hidden");
   }
   function maybeShowFollowPrompt(via) {
@@ -324,9 +338,10 @@
     followPromptCountry = admin;
     followPromptVia = via || "click";
     followPromptText.innerHTML = "<strong>" + esc(tr("follow_prompt_title", "Follow {country}?", { country: label })) +
-      "</strong> " + esc(tr("follow_prompt_body", "See what's new here on your next visit — saved on this device, no account needed."));
+      "</strong> " + esc(tr("follow_prompt_body", "It gets pinned to the top of the homepage with a count of its new stories each time you come back. One tap, no account."));
     followPromptYes.textContent = tr("follow_prompt_yes", "☆ Follow {country}", { country: label });
     followPromptNo.textContent = tr("follow_prompt_no", "Not now");
+    followPrompt.classList.remove("done");
     followPrompt.classList.remove("hidden");
     trackEvent("follow_prompt_shown", { country: admin, via: followPromptVia });
   }
@@ -338,21 +353,42 @@
     rememberFollowDismiss(admin);
     trackEvent("follow_prompt_dismissed", { country: admin, via: via });
   }
-  // Read-depth/dwell trigger: armed on every country-level render, cleared
-  // when the view changes (the timer and scroll check re-verify the country).
+  // Read-depth trigger: armed on every country-level render, cleared when
+  // the view changes (the scroll check re-verifies the country).
   function armFollowRead(hasStories) {
-    if (followReadTimer) { clearTimeout(followReadTimer); followReadTimer = null; }
     followReadCountry = hasStories && panelLevel === "country" ? active.country : null;
     followReadSince = Date.now();
-    if (!followReadCountry || !followPrompt) return;
-    var admin = followReadCountry;
-    var tick = function () {
-      followReadTimer = null;
-      if (active.country !== admin || panelLevel !== "country") return;
-      if (document.hidden) { followReadTimer = setTimeout(tick, 5000); return; }
-      maybeShowFollowPrompt("dwell");
-    };
-    followReadTimer = setTimeout(tick, FOLLOW_PROMPT_DWELL_MS);
+  }
+  // SMA-1075: a story click opens the publisher in a new tab. Show the
+  // prompt when the reader comes back to this tab (they read a story from
+  // this country — the intent-proven moment), or after a short wait if the
+  // tab never lost focus (link opened in the background).
+  function armFollowReturn() {
+    if (!followPrompt || !active.country || panelLevel !== "country") return;
+    var admin = active.country;
+    followReturnCountry = admin;
+    setTimeout(function () {
+      if (document.hidden || followReturnCountry !== admin) return;
+      followReturnCountry = null;
+      if (active.country === admin) maybeShowFollowPrompt("click");
+    }, FOLLOW_PROMPT_CLICK_WAIT_MS);
+  }
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden || !followReturnCountry) return;
+    var admin = followReturnCountry;
+    followReturnCountry = null;
+    if (active.country === admin) maybeShowFollowPrompt("return");
+  });
+  // A follow from the prompt says where the payoff lives, then fades.
+  function confirmFollowPrompt(admin) {
+    var f = findCountry(admin);
+    var label = f ? (f.country.label || admin) : admin;
+    followPromptText.innerHTML = "<strong>" + esc(tr("follow_prompt_done_title", "★ Following {country}", { country: label })) +
+      "</strong> " + esc(tr("follow_prompt_done_body", "Find it at the top of the homepage next time."));
+    followPromptCountry = admin; // so a view change hides it (markActive)
+    followPrompt.classList.add("done");
+    followPrompt.classList.remove("hidden");
+    followDoneTimer = setTimeout(hideFollowPrompt, FOLLOW_PROMPT_DONE_MS);
   }
   function checkFollowReadDepth() {
     if (!followReadCountry || followReadCountry !== active.country || panelLevel !== "country") return;
@@ -377,7 +413,10 @@
   if (followPromptYes) followPromptYes.addEventListener("click", function () {
     var admin = followPromptCountry;
     hideFollowPrompt();
-    if (admin && admin === active.country && getFollows().indexOf(admin) === -1) toggleFollow("prompt");
+    if (admin && admin === active.country && getFollows().indexOf(admin) === -1) {
+      toggleFollow("prompt");
+      if (getFollows().indexOf(admin) !== -1) confirmFollowPrompt(admin);
+    }
   });
   if (followPromptNo) followPromptNo.addEventListener("click", dismissFollowPrompt);
   function followCountHTML(n) {
@@ -1328,7 +1367,7 @@
       level: panelLevel,
       source: art ? art.getAttribute("data-source") || "" : "",
     }, { story: a.href || "" });
-    maybeShowFollowPrompt("click"); // SMA-955
+    armFollowReturn(); // SMA-955, SMA-1075: shown when the reader returns
   });
 
   // SMA-566: whole-card click — the card looked static (title in plain ink,
@@ -1348,7 +1387,7 @@
       via: "card",
     }, { story: link.href });
     window.open(link.href, "_blank", "noopener");
-    maybeShowFollowPrompt("click"); // SMA-955
+    armFollowReturn(); // SMA-955, SMA-1075: shown when the reader returns
   });
 
   // SMA-1051: per-story share. A <button>, so neither click_story handler

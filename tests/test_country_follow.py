@@ -90,15 +90,22 @@ class CountryFollowTest(unittest.TestCase):
         self.assertIn('trackEvent("follow_prompt_dismissed", { country: admin', dismiss)
         self.assertIn('followPromptNo.addEventListener("click", dismissFollowPrompt)', js)
         self.assertIn("window.localStorage.setItem(FOLLOW_DISMISS_KEY", js)
-        # Triggers: the two click_story handlers, plus read depth/dwell —
-        # never on boot (the dwell/scroll paths are armed by renderStories
-        # only when a country list with stories is on screen).
-        callers = [m.start() for m in re.finditer(r'maybeShowFollowPrompt\("click"\);', js)]
+        # Triggers: the two click_story handlers arm the prompt for the
+        # reader's return to this tab (SMA-1075), plus read depth — never on
+        # boot (the scroll path is armed by renderStories only when a
+        # country list with stories is on screen). The idle dwell trigger is
+        # gone (SMA-1075).
+        callers = [m.start() for m in re.finditer(r"armFollowReturn\(\);", js)]
         self.assertEqual(len(callers), 2)
         for pos in callers:
             self.assertIn('trackEvent("click_story"', js[max(0, pos - 600):pos])
         self.assertEqual(sorted(re.findall(r'maybeShowFollowPrompt\("(\w+)"\)', js)),
-                         ["click", "click", "dwell", "scroll"])
+                         ["click", "return", "scroll"])
+        self.assertNotIn("FOLLOW_PROMPT_DWELL_MS", js.split("var FOLLOW_PROMPT_KEY", 1)[1])
+        ret = re.search(r"function armFollowReturn\(\) \{(.*?)\n  \}", js, re.S).group(1)
+        self.assertIn('panelLevel !== "country"', ret)
+        self.assertIn("document.hidden", ret)
+        self.assertIn('document.addEventListener("visibilitychange"', js)
         render = re.search(r"function renderStories\(.*?\n  \}", js, re.S).group(0)
         self.assertIn("armFollowRead(items.length > 0)", render)
         arm = re.search(r"function armFollowRead\(hasStories\) \{(.*?)\n  \}", js, re.S).group(1)
@@ -107,16 +114,30 @@ class CountryFollowTest(unittest.TestCase):
 
     def test_follow_prompt_copy_and_buttons(self):
         # SMA-1049: benefit copy, a named Follow and an explicit "Not now",
-        # both >=44px tap targets.
+        # both >=44px tap targets. SMA-1075: the copy names the real payoff
+        # (the homepage "You follow" strip with new-story counts) and a
+        # follow from the prompt confirms where to find it.
         js = open(os.path.join(main.STATIC_DIR, "app.js"), encoding="utf-8").read()
         self.assertIn('tr("follow_prompt_title", "Follow {country}?"', js)
-        self.assertIn("See what's new here on your next visit", js)
+        self.assertIn("pinned to the top of the homepage with a count of its new stories", js)
+        self.assertIn('tr("follow_prompt_done_title", "★ Following {country}"', js)
+        yes = re.search(r'followPromptYes\.addEventListener\("click", function \(\) \{(.*?)\n  \}\);', js, re.S).group(1)
+        self.assertIn("confirmFollowPrompt(admin)", yes)
+        # The strip that copy promises: rendered first in the homepage map column.
+        page = self._html(main.index(_request("/")))
+        col = page[page.find('<section class="map-col">'):]
+        self.assertLess(col.find('id="followStrip"'), col.find('class="map-wrap"'))
         self.assertIn('tr("follow_prompt_yes", "☆ Follow {country}"', js)
         self.assertIn('tr("follow_prompt_no", "Not now")', js)
         page = self._html(main.country_page("cambodia", _request("/country/cambodia")))
         self.assertRegex(page, r'<button id="followPromptNo"[^>]*>Not now</button>')
         css = open(os.path.join(main.STATIC_DIR, "style.css"), encoding="utf-8").read()
         self.assertRegex(css, r"\.follow-prompt \.btn \{[^}]*min-height: 44px")
+        # SMA-1075: docked (fixed) on every viewport, not only on mobile, so
+        # it is on screen wherever the reader scrolled the panel.
+        desktop = css.split("@media (max-width: 900px)", 1)[0]
+        self.assertRegex(desktop, r"\.follow-prompt \{[^}]*position: fixed")
+        self.assertRegex(desktop, r"\.follow-prompt\.done \.follow-prompt-actions \{ display: none; \}")
 
     def test_session_log_accepts_follow_events(self):
         sid = "a" * 32

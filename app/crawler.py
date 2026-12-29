@@ -202,7 +202,7 @@ def crawl_feed(feed):
     return items, None
 
 
-def crawl_all(continents=None):
+def crawl_all(continents=None, changed=None):
     """Crawl every unique feed, attribute items to subscribed countries.
 
     SMA-632: `continents` (an iterable of continent slugs) restricts the
@@ -212,6 +212,9 @@ def crawl_all(continents=None):
     (verified 2026-10-19: 0 of 235 feeds are multi-continent), so a
     filtered crawl fetches each feed exactly as often as a full crawl —
     same total load, phases only.
+
+    SMA-1072: `changed`, when given (a set), receives the ADMIN name of
+    every country that stored at least one new story in this crawl.
     """
     wanted = set(continents) if continents else None
     feeds = config.iter_feeds()
@@ -252,7 +255,7 @@ def crawl_all(continents=None):
             subs = [s for s in subs if s["continent"] in wanted]
         for sub in subs:
             for item in items:
-                db.upsert_headline(
+                stored = db.upsert_headline(
                     continent=sub["continent"],
                     region=sub["region"],
                     country=sub["country"],
@@ -265,6 +268,8 @@ def crawl_all(continents=None):
                     categories=item.get("categories"),
                     feed_url=feed["url"],
                 )
+                if stored and changed is not None:
+                    changed.add(sub["country"])
             if error is None and sub.get(config.FEED_PREVIOUS_URL_KEY):
                 previous.add((sub["country"], sub["source_name"]))
             key = (sub["continent"], sub["country"])
