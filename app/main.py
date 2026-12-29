@@ -9,7 +9,9 @@ import time
 import zlib
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 from urllib.parse import urlparse
+from xml.sax.saxutils import escape as xml_escape
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
@@ -151,7 +153,14 @@ def _story_card(it):
     title = html.escape(it.get("title") or "")
     url = html.escape(it.get("url") or "#", quote=True)
     source = html.escape(it.get("source") or "")
-    country = html.escape(it.get("country") or "")
+    admin = it.get("country") or ""
+    # SMA-1068: the country is a real link to its page (internal linking
+    # from /top), when it is a country on the map.
+    if country_slug(admin) in _SLUG_TO_COUNTRY:
+        country = (f'<a class="country" href="/country/{country_slug(admin)}">'
+                   f"{html.escape(admin)}</a>")
+    else:
+        country = html.escape(admin)
     when = html.escape(it.get("published_at") or it.get("fetched_at") or "")
     summary = html.escape(it.get("summary") or "")
     summary_html = f'<p class="summary">{summary}</p>' if summary else ""
@@ -465,8 +474,25 @@ def _fill_counts(text):
     )
 
 
+# SMA-1070: installability tags shared by every page head — the app shell
+# (home, country, region; injected into INDEX_HTML below) and the standalone
+# /top, /world-in-5 and /story pages. theme_color is the site's --bg.
+THEME_COLOR = "#0b1220"
+PWA_HEAD = (
+    f'<meta name="theme-color" content="{THEME_COLOR}">\n'
+    '<link rel="manifest" href="/manifest.webmanifest">\n'
+    '<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">'
+)
+# SMA-1069: RSS autodiscovery for the worldwide feed.
+FEED_LINK_GLOBAL = (
+    '<link rel="alternate" type="application/rss+xml" '
+    'title="Global News Map — top world headlines" href="/feed.xml">'
+)
+
 with open(os.path.join(STATIC_DIR, "index.html"), encoding="utf-8") as f:
-    INDEX_HTML = _fill_counts(f.read())
+    INDEX_HTML = _fill_counts(f.read()).replace(
+        '<link rel="stylesheet" href="/static/style.css">',
+        PWA_HEAD + '\n<link rel="stylesheet" href="/static/style.css">', 1)
 
 # The shell's default meta description, exactly as filled into index.html —
 # _app_page swaps it for the per-page description.
@@ -724,6 +750,45 @@ def _popular_countries_footer(n=20):
     )
 
 
+def _country_directory():
+    """SMA-1068: homepage directory of every country and region page,
+    grouped continent > region. The popular-countries strip links only the
+    top 20 by story count, so most country pages (and every region page)
+    had no internal link from /. Real <a> links, no JS; names come from the
+    taxonomy (language-neutral, like the URLs), so the block is identical for
+    every visitor and is built once at import — it adds nothing to the
+    homepage render or its cache key."""
+    sections = []
+    for cont in config.CONTINENTS:
+        regions = []
+        for region in cont.get("regions", []):
+            links = "".join(
+                f'<li><a href="/country/{country_slug(c["name"])}">'
+                f"{html.escape(_country_label(c))}</a></li>"
+                for c in region.get("countries", [])
+            )
+            regions.append(
+                '<div class="cd-region">'
+                f'<h4><a href="/region/{region["slug"]}">{html.escape(region["name"])}</a></h4>'
+                f"<ul>{links}</ul></div>"
+            )
+        sections.append(
+            '<section class="cd-continent">'
+            f'<h3>{html.escape(cont.get("name") or cont["slug"])}</h3>'
+            + "".join(regions)
+            + "</section>"
+        )
+    return (
+        '<nav class="country-directory" aria-labelledby="cdTitle">'
+        '<h2 id="cdTitle">All countries and regions</h2>'
+        '<div class="cd-grid">' + "".join(sections) + "</div>"
+        "</nav>"
+    )
+
+
+COUNTRY_DIRECTORY_HTML = _country_directory()
+
+
 TRENDING_N = 8
 TRENDING_DAYS = 7
 _TRENDING_TTL_S = 600
@@ -861,8 +926,8 @@ def _render_index(request, lang):
         panel_meta = i18n.t(lang, "newest", t=_rel_time(
             items[0].get("published_at") or items[0].get("fetched_at"), lang))
     page = _app_page(
-        body_suffix=_popular_countries_footer(),
-        head_extra=_newsarticle_jsonld(items),
+        body_suffix=_popular_countries_footer() + COUNTRY_DIRECTORY_HTML,
+        head_extra=_newsarticle_jsonld(items) + "\n" + FEED_LINK_GLOBAL,
         panel_title=i18n.t(lang, "top_now"),
         panel_meta=panel_meta,
         stories_html=stories_html,
@@ -1095,6 +1160,178 @@ def llms_full_txt():
     )
 
 
+FEED_GLOBAL_N = 30
+FEED_COUNTRY_N = 20
+
+
+def _rfc822(iso):
+    """RFC-822 date for RSS (e.g. 'Tue, 29 Dec 2026 06:00:00 +0000'), or
+    None when the timestamp is missing or unparseable."""
+    dt = _parse_utc(iso) if iso else None
+    return format_datetime(dt) if dt else None
+
+
+def _rss(title, link, description, self_path, items):
+    """SMA-1069: RSS 2.0 document for `items` (headline rows). Original
+    headlines only — no translation. Every value is XML-escaped; the guid is
+    the story id (stable across crawls, not a URL). The outlet is named in
+    <dc:creator>, since RSS <source> needs the outlet's own feed URL."""
+    x = lambda v: xml_escape(str(v or ""), {'"': "&quot;"})
+    build = _rfc822(max((it.get("fetched_at") or "" for it in items), default="")) \
+        or format_datetime(datetime.now(timezone.utc).replace(microsecond=0))
+    entries = []
+    for it in items:
+        parts = [f"<title>{x(it.get('title'))}</title>"]
+        if it.get("url"):
+            parts.append(f"<link>{x(it['url'])}</link>")
+        guid = (f"globalnewsmap-story-{it['id']}" if it.get("id") is not None
+                else it.get("url") or "")
+        parts.append(f'<guid isPermaLink="false">{x(guid)}</guid>')
+        pub = _rfc822(it.get("published_at") or it.get("fetched_at"))
+        if pub:
+            parts.append(f"<pubDate>{pub}</pubDate>")
+        summary = _usable_summary(it)
+        if summary:
+            parts.append(f"<description>{x(summary)}</description>")
+        if it.get("source"):
+            parts.append(f"<dc:creator>{x(it['source'])}</dc:creator>")
+        if it.get("country"):
+            parts.append(f"<category>{x(it['country'])}</category>")
+        entries.append("<item>" + "".join(parts) + "</item>")
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" '
+        'xmlns:dc="http://purl.org/dc/elements/1.1/">\n<channel>\n'
+        f"<title>{x(title)}</title>\n"
+        f"<link>{x(SITE_URL + link)}</link>\n"
+        f"<description>{x(description)}</description>\n"
+        "<language>en</language>\n"
+        f"<lastBuildDate>{build}</lastBuildDate>\n"
+        "<ttl>60</ttl>\n"
+        f'<atom:link href="{x(SITE_URL + self_path)}" rel="self" type="application/rss+xml"/>\n'
+        + "\n".join(entries)
+        + "\n</channel>\n</rss>\n"
+    )
+    return Response(content=xml, media_type="application/rss+xml; charset=utf-8",
+                    headers={"Cache-Control": HTML_CACHE_PUBLIC})
+
+
+@app.get("/feed.xml")
+def feed_global():
+    """SMA-1069: RSS feed of the top fresh world headlines — the same
+    ranked pool as /top and the homepage (db.get_top_headlines)."""
+    try:
+        items = db.get_top_headlines(FEED_GLOBAL_N)
+    except Exception:
+        log.exception("feed.xml: db unavailable")
+        items = []
+    return _rss(
+        "Global News Map — top world headlines",
+        "/",
+        f"Today's top headlines from local news outlets across {COUNTRY_COUNT} "
+        "countries, updated every 6 hours.",
+        "/feed.xml",
+        items,
+    )
+
+
+@app.get("/country/{slug}/feed.xml")
+def feed_country(slug: str):
+    """SMA-1069: RSS feed per country — the same ranked stories as the
+    /country/<slug> panel. Unknown slugs 404."""
+    country = _SLUG_TO_COUNTRY.get(slug)
+    if country is None:
+        return Response("unknown country\n", status_code=404,
+                        media_type="text/plain; charset=utf-8")
+    label = _country_label(country)
+    try:
+        items = db.get_headlines("country", country["name"], FEED_COUNTRY_N)
+    except Exception:
+        log.exception("country feed: db unavailable")
+        items = []
+    return _rss(
+        f"{label} News — Global News Map",
+        f"/country/{slug}",
+        f"Today's top headlines from local news outlets in {label}, "
+        "updated every 6 hours.",
+        f"/country/{slug}/feed.xml",
+        items,
+    )
+
+
+@app.get("/manifest.webmanifest")
+def web_manifest():
+    """SMA-1070: Web App Manifest, so mobile visitors can install the map
+    to their home screen."""
+    manifest = {
+        "name": "Global News Map",
+        "short_name": "News Map",
+        "description": DEFAULT_DESCRIPTION,
+        "start_url": "/",
+        "scope": "/",
+        "display": "standalone",
+        "theme_color": THEME_COLOR,
+        "background_color": THEME_COLOR,
+        "icons": [
+            {"src": "/static/icons/icon-192.png", "sizes": "192x192",
+             "type": "image/png", "purpose": "any"},
+            {"src": "/static/icons/icon-512.png", "sizes": "512x512",
+             "type": "image/png", "purpose": "any"},
+            {"src": "/static/icons/icon-maskable-512.png", "sizes": "512x512",
+             "type": "image/png", "purpose": "maskable"},
+        ],
+    }
+    return Response(content=json.dumps(manifest, ensure_ascii=False),
+                    media_type="application/manifest+json",
+                    headers={"Cache-Control": HTML_CACHE_PUBLIC})
+
+
+# SMA-1070: the service worker. Cache-first for /static/* only (asset URLs
+# are versioned with ?v=<mtime>, so a cached copy is never stale); every
+# other request — HTML (language-negotiated per visitor), /api/*, GA — is
+# left to the network untouched, so no page or language variant is ever
+# served from the worker's cache. The cache name carries the app.js +
+# style.css versions, so each deploy installs a new worker and activate
+# drops the old caches.
+SW_JS = """// Global News Map service worker (SMA-1070). Static assets only.
+var CACHE = "gnm-static-__VERSION__";
+
+self.addEventListener("install", function () { self.skipWaiting(); });
+
+self.addEventListener("activate", function (event) {
+  event.waitUntil(caches.keys().then(function (keys) {
+    return Promise.all(keys.filter(function (k) {
+      return k.indexOf("gnm-static-") === 0 && k !== CACHE;
+    }).map(function (k) { return caches.delete(k); }));
+  }).then(function () { return self.clients.claim(); }));
+});
+
+self.addEventListener("fetch", function (event) {
+  var req = event.request;
+  if (req.method !== "GET") return;
+  var url = new URL(req.url);
+  if (url.origin !== self.location.origin || url.pathname.indexOf("/static/") !== 0) return;
+  event.respondWith(caches.open(CACHE).then(function (cache) {
+    return cache.match(req).then(function (hit) {
+      if (hit) return hit;
+      return fetch(req).then(function (resp) {
+        if (resp.ok && resp.type === "basic") cache.put(req, resp.clone());
+        return resp;
+      });
+    });
+  }));
+});
+""".replace("__VERSION__", _asset_version("app.js") + "-" + _asset_version("style.css"))
+
+
+@app.get("/sw.js")
+def service_worker():
+    """SMA-1070: served from the root so its scope covers the whole site;
+    no-cache so browsers revalidate it and pick up a new deploy promptly."""
+    return Response(content=SW_JS, media_type="application/javascript",
+                    headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/top")
 def top_stories():
     """Server-rendered list of today's top headlines (SMA-394): crawlable
@@ -1117,9 +1354,12 @@ header a {{ color: inherit; text-decoration: none; }}
 .story h2 {{ font-size: 1.05rem; margin: 0 0 4px; }}
 .story h2 a {{ color: #0b5fff; }}
 .meta {{ font-size: 0.8rem; color: #666; }}
+.meta a.country {{ color: inherit; }}
 .summary {{ font-size: 0.9rem; color: #333; margin: 6px 0 0; }}
 footer {{ margin-top: 24px; font-size: 0.8rem; color: #666; }}
 </style>
+{PWA_HEAD}
+{FEED_LINK_GLOBAL}
 </head>
 <body>
 <header><h1><a href="/">🌐 Global News Map</a></h1>
@@ -1262,6 +1502,8 @@ def world_in_5():
 <meta name="twitter:image" content="https://globalnewsmap.net/static/og-image.png">
 <meta name="twitter:title" content="{t_attr}">
 <meta name="twitter:description" content="{d_attr}">
+{PWA_HEAD}
+{FEED_LINK_GLOBAL}
 <style>
 :root {{ --bg: #0b1220; --card: #0e1930; --ink: #edf3fc; --muted: #93a5c2; --faint: #66788f; --accent: #38bdf8; --line: #1c2a45; }}
 * {{ box-sizing: border-box; }}
@@ -1629,6 +1871,12 @@ def country_page(slug: str, request: Request):
     # page (it is also out of the sitemap) instead of presenting stale or
     # empty content as a live news page.
     head_extra = _country_jsonld(slug, label, heading, lead, items, updated)
+    # SMA-1069: RSS autodiscovery for this country's feed.
+    head_extra += (
+        '\n<link rel="alternate" type="application/rss+xml" '
+        f'title="{html.escape(label, quote=True)} news — Global News Map" '
+        f'href="/country/{slug}/feed.xml">'
+    )
     if not items:
         head_extra += '\n<meta name="robots" content="noindex">'
     return _html(
@@ -1921,6 +2169,7 @@ def _story_page(story, lang):
 <meta name="twitter:title" content="{a(title)}">
 <meta name="twitter:description" content="{a(description)}">
 <link rel="stylesheet" href="/static/style.css?v={_asset_version("style.css")}">
+{PWA_HEAD}
 {ga}
 </head>
 <body>

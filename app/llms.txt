@@ -17,6 +17,9 @@ links out to the original publisher article.
   (e.g. https://globalnewsmap.net/country/south-korea)
 - Per-region shareable pages: https://globalnewsmap.net/region/<slug>
   (e.g. https://globalnewsmap.net/region/southeast-asia)
+- RSS feed of the top world headlines: https://globalnewsmap.net/feed.xml
+- Per-country RSS feeds: https://globalnewsmap.net/country/<slug>/feed.xml
+  (e.g. https://globalnewsmap.net/country/france/feed.xml)
 
 ## Data API (JSON, no key required)
 
