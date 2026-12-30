@@ -98,7 +98,7 @@ STRINGS = {
         "trending_countries": "🔥 Trending countries",
         "share": "↗ Share",
         "copied": "✓ Copied",
-        "summary_toggle": "Summary",  # SMA-1050: country-card summary expander
+        "summary_toggle": "Show summary",  # SMA-1050 expander; SMA-1076: names the action
         "select_hint": "Select a region on the map to see its top headlines.",
         "read_full": "Read the full story",
         "read_full_at": "Read the full story at {source}",

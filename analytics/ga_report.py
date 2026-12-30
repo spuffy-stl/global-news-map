@@ -163,6 +163,60 @@ def likely_human(rest, dd):
     return out
 
 
+# SMA-1088: world5_view ran 22 on a day with 8 likely-human users — Direct
+# /world-in-5 is mostly bots. Split these events by the SMA-1056 segment.
+# GA can't tie an event to an engaged session, so the desktop·Direct side is
+# reported whole as excluded; at most dd_engaged of it can be human.
+SEGMENT_EVENTS = ["world5_view", "follow_prompt_shown"]
+SEGMENT_METRICS = ["eventCount", "totalUsers"]
+
+
+def segment_events_body(desktop_direct):
+    """SEGMENT_EVENTS counts on one side of the likely-human segment, for
+    both HUMAN_RANGES (GA appends a dateRange dimension)."""
+    side = _DESKTOP_DIRECT if desktop_direct else {"notExpression": _DESKTOP_DIRECT}
+    return {
+        "dateRanges": [{"startDate": s, "endDate": e, "name": n}
+                       for n, s, e in HUMAN_RANGES],
+        "dimensions": [{"name": "eventName"}],
+        "metrics": [{"name": m} for m in SEGMENT_METRICS],
+        "dimensionFilter": {"andGroup": {"expressions": [
+            {"filter": {"fieldName": "eventName",
+                        "inListFilter": {"values": SEGMENT_EVENTS}}},
+            side,
+        ]}},
+    }
+
+
+def segment_event_counts(report):
+    """{event: {range name: [events, users]}} for every SEGMENT_EVENTS name."""
+    out = {ev: {n: [0, 0] for n, _, _ in HUMAN_RANGES} for ev in SEGMENT_EVENTS}
+    for dims, vals in rows(report):
+        if len(dims) >= 2 and dims[0] in out and dims[-1] in out[dims[0]]:
+            out[dims[0]][dims[-1]] = [int(v) for v in vals[:2]]
+    return out
+
+
+def segment_event_lines(rest, dd, err=None):
+    """SMA-1088: lines ADDED after the custom-event list (existing lines are
+    untouched — the daily loop parses them)."""
+    head = "Segment split (likely-human vs excluded desktop·Direct; yesterday / last 7d):"
+    if rest is None or dd is None:
+        return [head, f"- unavailable ({(err or '')[:120]})"]
+    out = [head]
+    for ev in SEGMENT_EVENTS:
+        h, x = rest[ev], dd[ev]
+        out.append(f"- {ev}: likely-human {h['yesterday'][0]} / {h['last7'][0]} events "
+                   f"({h['yesterday'][1]} / {h['last7'][1]} users); excluded "
+                   f"desktop·Direct {x['yesterday'][0]} / {x['last7'][0]} events "
+                   f"({x['yesterday'][1]} / {x['last7'][1]} users)")
+    out.append("Split rule: likely-human = outside desktop·Direct (lower bound — "
+               "GA can't tie an event to an engaged session, so desktop·Direct "
+               "events are excluded whole; at most the segment's desktop·Direct "
+               "engaged sessions could be human).")
+    return out
+
+
 def main():
     with open(CONFIG) as f:
         pid = json.load(f)["property_id"]
@@ -255,6 +309,13 @@ def main():
                              by_range(run_report(token, pid, human_body(True))))
     except RuntimeError as e:
         human_err = str(e)
+    # SMA-1088: world5_view / follow_prompt_shown by segment (never blocks).
+    seg_rest, seg_dd, seg_err = None, None, None
+    try:
+        seg_rest = segment_event_counts(run_report(token, pid, segment_events_body(False)))
+        seg_dd = segment_event_counts(run_report(token, pid, segment_events_body(True)))
+    except RuntimeError as e:
+        seg_err = str(e)
 
     days = rows(daily)
     tot = [0, 0, 0, 0]
@@ -281,6 +342,8 @@ def main():
     lines.append("")
     lines.append("Custom events (yesterday / last 7 days):")
     lines.extend(event_lines(event_counts(events)))
+    lines.append("")
+    lines.extend(segment_event_lines(seg_rest, seg_dd, seg_err))
     lines.append("")
     lines.append("Device category (last 7 days):")
     clicks = {dims[0]: int(vals[0]) for dims, vals in rows(device_clicks)}

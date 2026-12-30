@@ -127,7 +127,10 @@ class DailyPacingTest(CacheTestBase):
 
     def test_pacing_off_spends_up_to_monthly_ceiling(self):
         config.TRANSLATION_DAILY_PACING = False
-        config.TRANSLATION_MONTHLY_CHAR_BUDGET = _days_left() * (4 * self.SIZE + 1)
+        # Room for all 10 titles even in the month's last days (Dec 30:
+        # 2 days left made the ceiling 8 titles), still > a day's pace.
+        config.TRANSLATION_MONTHLY_CHAR_BUDGET = max(_days_left() * (4 * self.SIZE + 1),
+                                                     10 * self.SIZE + 1)
         self.view(user_agent=CHROME)
         self.assertEqual(self.usage()["chars"], 10 * self.SIZE)
 
