@@ -542,6 +542,33 @@ def _request_lang(request):
     return i18n.detect_lang(request.headers, request.cookies)
 
 
+def _url_lang(request):
+    """SMA-1071: a supported ?lang= on the URL (normalised), else None.
+    Always None with translation off, so the parameter is inert there and
+    every ?lang= URL canonicalises to the bare page."""
+    if not config.TRANSLATION_ENABLED:
+        return None
+    return i18n.normalize(request.query_params.get("lang"))
+
+
+def _country_path(slug, lang=i18n.DEFAULT_LANG):
+    """SMA-1071: the canonical path of a country page in lang. English is
+    the bare URL (also x-default); every other language is ?lang=<code>."""
+    path = "/country/" + slug
+    return path if lang == i18n.DEFAULT_LANG else path + "?lang=" + lang
+
+
+def _hreflang_links(slug):
+    """SMA-1071: the full hreflang alternate set for a country page — one
+    per supported language plus x-default (the bare English URL)."""
+    links = [
+        f'<link rel="alternate" hreflang="{code}" href="{SITE_URL}{_country_path(slug, code)}">'
+        for code in i18n.LANGUAGES
+    ]
+    links.append(f'<link rel="alternate" hreflang="x-default" href="{SITE_URL}{_country_path(slug)}">')
+    return "\n" + "\n".join(links)
+
+
 def _ua(request):
     """SMA-926: the User-Agent, for i18n.localize's bot gating only
     (None when a route is called directly, i.e. not by a visitor)."""
@@ -995,6 +1022,16 @@ def sitemap():
         f'<lastmod>{page_lastmod.get(path, lastmod)}</lastmod></url>\n'
         for path in ["/", "/top", "/world-in-5"] + country_paths + region_paths
     )
+    # SMA-1071: the ?lang= variants of every listed country page (crawlers'
+    # discovery path for them — the switcher is a cookie <select>, not links).
+    # /robots.txt is Cloudflare's, so they ride in this sitemap.
+    if config.TRANSLATION_ENABLED:
+        urls += "".join(
+            f'  <url><loc>{base}{path}?lang={code}</loc>'
+            f'<lastmod>{page_lastmod.get(path, lastmod)}</lastmod></url>\n'
+            for path in country_paths
+            for code in i18n.LANGUAGES if code != i18n.DEFAULT_LANG
+        )
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
@@ -1724,13 +1761,15 @@ SITE_URL = "https://globalnewsmap.net"
 ANSWER_LIST_SIZE = 5
 
 
-def _country_jsonld(slug, label, heading, lead, items, date_modified=None):
+def _country_jsonld(slug, label, heading, lead, items, date_modified=None,
+                    lang=i18n.DEFAULT_LANG):
     """SMA-1048: schema.org @graph for /country/<slug> — the WebPage (named
     by the answer heading, described by the extractive lead, about the
     country, part of the Global News Map WebSite) plus the SMA-446 ItemList
     of NewsArticle as its mainEntity. With no items the ItemList is omitted
-    rather than shipped empty (the page is noindexed anyway, SMA-692)."""
-    url = f"{SITE_URL}/country/{slug}"
+    rather than shipped empty (the page is noindexed anyway, SMA-692).
+    SMA-1071: a ?lang= variant names its own URL and language."""
+    url = SITE_URL + _country_path(slug, lang)
     website = {"@type": "WebSite", "@id": SITE_URL + "/#website",
                "url": SITE_URL + "/", "name": "Global News Map"}
     page = {
@@ -1739,7 +1778,7 @@ def _country_jsonld(slug, label, heading, lead, items, date_modified=None):
         "url": url,
         "name": heading,
         "description": lead,
-        "inLanguage": "en",
+        "inLanguage": lang,
         "about": {"@type": "Country", "name": label},
         "isPartOf": {"@id": website["@id"]},
     }
@@ -1902,7 +1941,14 @@ def country_page(slug: str, request: Request):
         f"Today's top headlines from {n_sources} local news {source_word} in {label}, "
         "updated every 6 hours by the Global News Map."
     )
-    lang = _request_lang(request)
+    # SMA-1071: ?lang=<code> overrides the cookie/Accept-Language choice for
+    # this request and is self-canonical; an unsupported value is ignored
+    # (negotiated language, canonical = the bare URL), so it cannot mint an
+    # indexable duplicate. Translation goes through the same i18n.localize
+    # path (cache, bot gating, daily pacing) as cookie-language rendering.
+    url_lang = _url_lang(request)
+    lang = url_lang or _request_lang(request)
+    canonical_lang = url_lang or i18n.DEFAULT_LANG
     items = db.get_headlines("country", admin, 15)
     cards = "\n".join(
         _panel_card(it, "country", lang) for it in i18n.localize(items, lang, _ua(request))
@@ -1925,7 +1971,8 @@ def country_page(slug: str, request: Request):
     # SMA-692: a country with no fresh stories is delisted — noindex the
     # page (it is also out of the sitemap) instead of presenting stale or
     # empty content as a live news page.
-    head_extra = _country_jsonld(slug, label, heading, lead, items, updated)
+    head_extra = _country_jsonld(slug, label, heading, lead, items, updated,
+                                 lang=canonical_lang)
     # SMA-1069: RSS autodiscovery for this country's feed.
     head_extra += (
         '\n<link rel="alternate" type="application/rss+xml" '
@@ -1934,11 +1981,13 @@ def country_page(slug: str, request: Request):
     )
     if not items:
         head_extra += '\n<meta name="robots" content="noindex">'
+    elif config.TRANSLATION_ENABLED:
+        head_extra += _hreflang_links(slug)
     return _html(
         _app_page(
             title=title,
             description=description,
-            canonical_path="/country/" + slug,
+            canonical_path=_country_path(slug, canonical_lang),
             initial_country=admin,
             body_prefix=nav,
             head_extra=head_extra,
@@ -1946,7 +1995,8 @@ def country_page(slug: str, request: Request):
             panel_meta=f"{i18n.t(lang, 'stories', n=len(items))} · {region_name}",
             stories_html=stories_html,
             lang=lang,
-            lang_pref=request.cookies.get(i18n.COOKIE_NAME),
+            # The switcher shows the URL's language when ?lang= set it.
+            lang_pref=url_lang or request.cookies.get(i18n.COOKIE_NAME),
         ),
         lang,
     )
