@@ -1104,7 +1104,7 @@
     var rid = s.id != null ? "sum-" + s.id : "sum-j" + (++summarySeq);
     return '<button type="button" class="story-expand" data-expand-summary aria-expanded="false" aria-controls="' +
       esc(rid) + '" data-expand-country="' + esc(s.country || "") + '">' +
-      '<span class="story-expand-label">' + esc(tr("summary_toggle", "Summary")) + "</span>" +
+      '<span class="story-expand-label">' + esc(tr("summary_toggle", "Show summary")) + "</span>" +
       '<span class="story-expand-chevron" aria-hidden="true"></span></button>' +
       '<p class="story-expand-body" id="' + esc(rid) + '" hidden>' + esc(sum) + "</p>";
   }
@@ -1753,7 +1753,16 @@
   function renderSearchHome() {
     searchFetchSeq++;
     if (searchTimer) { clearTimeout(searchTimer); searchTimer = null; }
-    if (!searchIndex.length) { closeSearch(); return; }
+    // SMA-997: a tap before /api/hierarchy lands used to close the list —
+    // the visitor saw nothing and left. Say it is loading; the index-build
+    // paths below repaint once places are ready (searchRefreshIfFocused).
+    if (!searchIndex.length) {
+      searchEntries = [];
+      searchResultsEl.innerHTML = '<li class="search-empty">Loading places…</li>';
+      searchResultsEl.classList.remove("hidden");
+      searchInput.setAttribute("aria-expanded", "true");
+      return;
+    }
     var recents = recentSearchItems();
     var popular = searchIndex
       .filter(function (it) { return it.kind === "country"; })
@@ -1762,7 +1771,9 @@
       })
       .slice(0, 6);
     searchEntries = [];
-    var html = "";
+    // SMA-997: say what the box does before the visitor has to guess.
+    var html = '<li class="search-hint">Tap a country to jump there — or type a country, ' +
+      'region or topic (e.g. “election”).</li>';
     if (recents.length) {
       html += '<li class="search-group">Recent</li>' + recents.map(function (it) {
         var i = searchEntries.length;
@@ -1789,6 +1800,20 @@
     searchResultsEl.classList.remove("hidden");
     searchInput.setAttribute("aria-expanded", "true");
   }
+
+  // SMA-997: repaint an open box once the index exists (early focus or
+  // typing before the hierarchy arrived).
+  function searchRefreshIfFocused() {
+    if (document.activeElement === searchInput) renderSearch(searchInput.value);
+  }
+
+  // SMA-997: the "( / )" shortcut hint means nothing on touch and pushed
+  // the useful words out of the narrow mobile box.
+  try {
+    if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) {
+      searchInput.placeholder = searchInput.placeholder.replace(/\s*\( \/ \)\s*$/, "");
+    }
+  } catch (e) { /* keep the default placeholder */ }
 
   function hierarchyStoryCount(admin) {
     var n = 0;
@@ -1867,7 +1892,7 @@
   fetch("/api/hierarchy" + (I18N ? "?lang=" + encodeURIComponent(I18N.lang) : "")).then(function (r) { return r.json(); })
     .then(function (d) {
       if (!continents.length) continents = d.continents;
-      if (!searchIndex.length) { buildSearchIndex(); drawNav(); }
+      if (!searchIndex.length) { buildSearchIndex(); drawNav(); searchRefreshIfFocused(); }
     })
     .catch(function () { /* the boot Promise.all below retries */ });
 
@@ -1877,7 +1902,9 @@
   ]).then(function (res) {
     continents = res[0].continents;
     worldFeatures = res[1].features;
+    var hadIndex = searchIndex.length > 0;
     buildSearchIndex();
+    if (!hadIndex) searchRefreshIfFocused(); // SMA-997
     drawMap();
     drawNav();
     // SMA-927: a homepage strip painted before the hierarchy arrived used

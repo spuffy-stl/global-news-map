@@ -1533,12 +1533,21 @@ def _world5_item(rank, it):
     meta = " · ".join(p for p in (country_html, f"<span>{source}</span>" if source else "", when) if p)
     summary = it.get("summary") or ""
     summary_html = f'<p class="w5-summary">{html.escape(summary)}</p>' if summary else ""
+    # SMA-1076: the only country link was a small inline word in the meta row
+    # (world5_country_click 0 in 7d); add a 44px "More from <country>" link.
+    # Same class + data-country, so it fires the same world5_country_click.
+    more_html = ""
+    if admin:
+        more_html = (
+            f'<a class="w5-country w5-more" href="/country/{country_slug(admin)}" '
+            f'data-country="{html.escape(admin, quote=True)}">More from {label} →</a>'
+        )
     return (
         f'<li class="w5-item">'
         f'<span class="w5-rank" style="--c:{color}" aria-hidden="true">{rank}</span>'
         f'<div class="w5-body"><div class="w5-meta">{meta}</div>'
         f'<h2><a href="{url}" target="_blank" rel="noopener">{title}</a></h2>'
-        f"{summary_html}</div></li>"
+        f"{summary_html}{more_html}</div></li>"
     )
 
 
@@ -1559,6 +1568,10 @@ def world_in_5():
     if items:
         lis = "\n".join(_world5_item(i + 1, it) for i, it in enumerate(items))
         body = f'<ol class="w5-list">\n{lis}\n</ol>'
+        # SMA-1076: a second Share where the reader finishes the list — the
+        # only one sat in the header corner (world5_share 0 in 7d).
+        body += ('<div class="w5-share-end"><button class="w5-btn w5-share" type="button"'
+                 ' data-w5-share="end">↗ Share today\'s five</button></div>')
         if len(items) < WORLD5_N:
             body += ('<p class="w5-note">Only a few fresh headlines are in right now — '
                      "the next crawl (every 6 hours) will fill the list.</p>")
@@ -1608,6 +1621,9 @@ body {{ margin: 0; color: var(--ink); font-family: system-ui, -apple-system, "Se
 .w5-btn {{ min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid rgba(120, 170, 255, 0.3);
   background: rgba(120, 170, 255, 0.08); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }}
 .w5-btn:hover {{ background: rgba(120, 170, 255, 0.16); }}
+.w5-share {{ color: var(--accent); font-weight: 700; border-color: rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.1); }}
+.w5-share-end {{ display: flex; justify-content: center; margin: 4px 0 0; }}
+.w5-share-end .w5-btn {{ min-width: 220px; }}
 h1 {{ font-size: 28px; margin: 22px 0 4px; letter-spacing: -0.01em; }}
 .w5-date {{ color: var(--accent); font-weight: 600; margin: 0 0 4px; }}
 .w5-lede {{ color: var(--muted); margin: 0 0 18px; font-size: 14.5px; }}
@@ -1620,6 +1636,7 @@ h1 {{ font-size: 28px; margin: 22px 0 4px; letter-spacing: -0.01em; }}
 .w5-meta {{ font-size: 12.5px; color: var(--muted); }}
 .w5-country {{ color: var(--accent); font-weight: 600; text-decoration: none; }}
 .w5-country:hover {{ text-decoration: underline; }}
+.w5-more {{ display: inline-flex; align-items: center; min-height: 44px; margin: 4px 0 -8px; font-size: 14px; }}
 .w5-item h2 {{ font-size: 17px; margin: 4px 0 0; line-height: 1.35; overflow-wrap: anywhere; }}
 .w5-item h2 a {{ color: var(--ink); text-decoration: none; }}
 .w5-item h2 a:hover {{ text-decoration: underline; }}
@@ -1643,7 +1660,7 @@ h1 {{ font-size: 28px; margin: 22px 0 4px; letter-spacing: -0.01em; }}
 <div class="w5-wrap">
 <header class="w5-top">
 <a class="w5-brand" href="/">🌐 Global News Map</a>
-<button id="w5Share" class="w5-btn" type="button">↗ Share</button>
+<button id="w5Share" class="w5-btn w5-share" type="button" data-w5-share="top">↗ Share</button>
 </header>
 <main>
 <h1>The world in 5 headlines</h1>
@@ -1663,10 +1680,14 @@ h1 {{ font-size: 28px; margin: 22px 0 4px; letter-spacing: -0.01em; }}
     try {{ if (typeof window.gtag === "function") window.gtag("event", name, params || {{}}); }} catch (e) {{}}
   }}
   ga("world5_view", {{ count: {len(items)} }});
-  var btn = document.getElementById("w5Share");
   var url = "{canonical}";
-  btn.addEventListener("click", function () {{
-    var done = function (method) {{ ga("world5_share", {{ method: method }}); }};
+  // SMA-1076: header + end-of-list buttons share one handler; placement
+  // says which one was used (same world5_share event).
+  function share(btn) {{
+    var placement = btn.getAttribute("data-w5-share") || "";
+    var label = btn.getAttribute("data-label") || btn.textContent;
+    btn.setAttribute("data-label", label);
+    var done = function (method) {{ ga("world5_share", {{ method: method, placement: placement }}); }};
     if (navigator.share) {{
       navigator.share({{ title: document.title, url: url }}).then(function () {{ done("native"); }}, function () {{}});
       return;
@@ -1674,12 +1695,15 @@ h1 {{ font-size: 28px; margin: 22px 0 4px; letter-spacing: -0.01em; }}
     if (navigator.clipboard && navigator.clipboard.writeText) {{
       navigator.clipboard.writeText(url).then(function () {{
         btn.textContent = "✓ Link copied";
-        setTimeout(function () {{ btn.textContent = "↗ Share"; }}, 2000);
+        setTimeout(function () {{ btn.textContent = label; }}, 2000);
         done("copy");
       }}, function () {{ window.prompt("Copy this link:", url); }});
     }} else {{
       window.prompt("Copy this link:", url);
     }}
+  }}
+  Array.prototype.forEach.call(document.querySelectorAll("[data-w5-share]"), function (b) {{
+    b.addEventListener("click", function () {{ share(b); }});
   }});
   document.addEventListener("click", function (e) {{
     var a = e.target && e.target.closest ? e.target.closest("a.w5-country") : null;
