@@ -40,7 +40,7 @@ class CountryPageExpanderTest(_DBTest):
         self.assertIn('aria-expanded="false"', card)
         self.assertIn(f'aria-controls="sum-{sid}"', card)
         self.assertIn('data-expand-country="Cambodia"', card)
-        self.assertIn('<span class="story-expand-label">Summary</span>', card)
+        self.assertIn('<span class="story-expand-label">Show summary</span>', card)
         # Summary text ships in the HTML (crawlable), hidden until expanded.
         self.assertIn(
             f'<p class="story-expand-body" id="sum-{sid}" hidden>'
@@ -107,7 +107,7 @@ class ExpanderJsTest(unittest.TestCase):
         for frag in ('class="story-expand" data-expand-summary aria-expanded="false" aria-controls="',
                      'class="story-expand-label"', 'class="story-expand-chevron" aria-hidden="true"',
                      'class="story-expand-body" id="', '" hidden>',
-                     'tr("summary_toggle", "Summary")'):
+                     'tr("summary_toggle", "Show summary")'):
             self.assertIn(frag, self.js)
         self.assertIn('level === "country" ? summaryExpanderHTML(s)', self.js)
         # Feed text goes through esc(), never raw.
