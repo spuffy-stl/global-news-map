@@ -119,6 +119,19 @@ class FeedFetchOptionsTest(unittest.TestCase):
         urls = self._country_urls("Nicaragua")
         self.assertEqual(urls, {"https://confidencial.digital/noticias/feed/"})
 
+    def test_syria_north_press_replaces_enab_baladi(self):
+        # SMA-1104: Enab Baladi 403s the prod IP; North Press Agency replaces it.
+        urls = self._country_urls("Syria")
+        self.assertIn("https://npasyria.com/en/feed/", urls)
+        self.assertNotIn("https://english.enabbaladi.net/feed/", urls)
+
+    def test_cambodia_drops_phnom_penh_post(self):
+        # SMA-1104: Phnom Penh Post removed (dead since Dec 21); DAP News stays.
+        urls = self._country_urls("Cambodia")
+        self.assertEqual(urls, {"https://dap-news.com/feed/"})
+        self.assertNotIn("Phnom Penh Post",
+                         config.configured_sources()["Cambodia"])
+
 
 if __name__ == "__main__":
     unittest.main()
