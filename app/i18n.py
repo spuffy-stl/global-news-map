@@ -30,7 +30,9 @@ uncached headlines are served in the original language until the month
 rolls over.
 """
 import calendar
+import json
 import logging
+import os
 import re
 import threading
 import time
@@ -126,6 +128,13 @@ STRINGS = {
         "cont.africa": "Africa",
         "cont.middle-east": "Middle East",
         "cont.asia-pacific": "Asia-Pacific",
+        # SMA-1092: ?lang= country-page <title>/meta/OG templates. Static
+        # strings (no provider call); {country} is i18n.country_name().
+        # meta.country_desc_one is the n == 1 form (same text where the
+        # language needs no singular).
+        "meta.country_title": "{country} News — Today's Headlines on the News Map",
+        "meta.country_desc": "Today's top headlines from {n} local news outlets in {country}, updated every 6 hours by the Global News Map.",
+        "meta.country_desc_one": "Today's top headlines from {n} local news outlet in {country}, updated every 6 hours by the Global News Map.",
     },
     "es": {
         "search_ph": "🔍 Buscar en {n} países y noticias… ( / )",
@@ -163,6 +172,9 @@ STRINGS = {
         "cont.africa": "África",
         "cont.middle-east": "Oriente Medio",
         "cont.asia-pacific": "Asia-Pacífico",
+        "meta.country_title": "{country}: noticias y titulares de hoy en el mapa de noticias",
+        "meta.country_desc": "{country}: los titulares más importantes de hoy de {n} medios locales, actualizados cada 6 horas por Global News Map.",
+        "meta.country_desc_one": "{country}: los titulares más importantes de hoy de {n} medio local, actualizados cada 6 horas por Global News Map.",
     },
     "fr": {
         "search_ph": "🔍 Rechercher parmi {n} pays et articles… ( / )",
@@ -200,6 +212,9 @@ STRINGS = {
         "cont.africa": "Afrique",
         "cont.middle-east": "Moyen-Orient",
         "cont.asia-pacific": "Asie-Pacifique",
+        "meta.country_title": "Actualités {country} — les gros titres du jour sur la carte de l’info",
+        "meta.country_desc": "{country} : les principaux titres du jour de {n} médias locaux, mis à jour toutes les 6 heures par Global News Map.",
+        "meta.country_desc_one": "{country} : les principaux titres du jour de {n} média local, mis à jour toutes les 6 heures par Global News Map.",
     },
     "de": {
         "search_ph": "🔍 {n} Länder und Artikel durchsuchen… ( / )",
@@ -237,6 +252,9 @@ STRINGS = {
         "cont.africa": "Afrika",
         "cont.middle-east": "Naher Osten",
         "cont.asia-pacific": "Asien-Pazifik",
+        "meta.country_title": "{country}: Nachrichten und Schlagzeilen von heute auf der News-Karte",
+        "meta.country_desc": "{country}: die wichtigsten Schlagzeilen von heute aus {n} lokalen Nachrichtenquellen, alle 6 Stunden aktualisiert von Global News Map.",
+        "meta.country_desc_one": "{country}: die wichtigsten Schlagzeilen von heute aus {n} lokalen Nachrichtenquelle, alle 6 Stunden aktualisiert von Global News Map.",
     },
     "pt": {
         "search_ph": "🔍 Pesquisar {n} países e notícias… ( / )",
@@ -274,6 +292,9 @@ STRINGS = {
         "cont.africa": "África",
         "cont.middle-east": "Oriente Médio",
         "cont.asia-pacific": "Ásia-Pacífico",
+        "meta.country_title": "{country}: notícias e manchetes de hoje no mapa de notícias",
+        "meta.country_desc": "{country}: as principais manchetes de hoje de {n} veículos de imprensa locais, atualizadas a cada 6 horas pelo Global News Map.",
+        "meta.country_desc_one": "{country}: as principais manchetes de hoje de {n} veículo de imprensa local, atualizadas a cada 6 horas pelo Global News Map.",
     },
     "it": {
         "search_ph": "🔍 Cerca tra {n} paesi e notizie… ( / )",
@@ -311,6 +332,9 @@ STRINGS = {
         "cont.africa": "Africa",
         "cont.middle-east": "Medio Oriente",
         "cont.asia-pacific": "Asia-Pacifico",
+        "meta.country_title": "{country}: notizie e titoli di oggi sulla mappa delle notizie",
+        "meta.country_desc": "{country}: i principali titoli di oggi da {n} testate locali, aggiornati ogni 6 ore da Global News Map.",
+        "meta.country_desc_one": "{country}: i principali titoli di oggi da {n} testata locale, aggiornati ogni 6 ore da Global News Map.",
     },
     "ar": {
         "search_ph": "🔍 ابحث في الأخبار و{n} دولة… ( / )",
@@ -348,6 +372,9 @@ STRINGS = {
         "cont.africa": "أفريقيا",
         "cont.middle-east": "الشرق الأوسط",
         "cont.asia-pacific": "آسيا والمحيط الهادئ",
+        "meta.country_title": "أخبار {country} — عناوين اليوم على خريطة الأخبار",
+        "meta.country_desc": "{country}: أبرز عناوين اليوم من وسائل الإعلام المحلية ({n})، تُحدَّث كل 6 ساعات على Global News Map.",
+        "meta.country_desc_one": "{country}: أبرز عناوين اليوم من وسائل الإعلام المحلية ({n})، تُحدَّث كل 6 ساعات على Global News Map.",  # no singular form
     },
     "ru": {
         "search_ph": "🔍 Поиск по {n} странам и новостям… ( / )",
@@ -385,6 +412,9 @@ STRINGS = {
         "cont.africa": "Африка",
         "cont.middle-east": "Ближний Восток",
         "cont.asia-pacific": "Азиатско-Тихоокеанский регион",
+        "meta.country_title": "{country}: новости и главные заголовки дня на карте новостей",
+        "meta.country_desc": "{country}: главные заголовки дня из местных СМИ ({n}), обновляются каждые 6 часов на Global News Map.",
+        "meta.country_desc_one": "{country}: главные заголовки дня из местных СМИ ({n}), обновляются каждые 6 часов на Global News Map.",  # no singular form
     },
     "zh": {
         "search_ph": "🔍 搜索 {n} 个国家和新闻… ( / )",
@@ -422,6 +452,9 @@ STRINGS = {
         "cont.africa": "非洲",
         "cont.middle-east": "中东",
         "cont.asia-pacific": "亚太地区",
+        "meta.country_title": "{country}新闻 — 新闻地图上的今日头条",
+        "meta.country_desc": "{country}今日要闻：来自{n}家当地新闻媒体的头条，由 Global News Map 每 6 小时更新。",
+        "meta.country_desc_one": "{country}今日要闻：来自{n}家当地新闻媒体的头条，由 Global News Map 每 6 小时更新。",  # no singular form
     },
     "ja": {
         "search_ph": "🔍 {n}か国とニュースを検索… ( / )",
@@ -459,6 +492,9 @@ STRINGS = {
         "cont.africa": "アフリカ",
         "cont.middle-east": "中東",
         "cont.asia-pacific": "アジア太平洋",
+        "meta.country_title": "{country}のニュース — ニュースマップで見る今日のヘッドライン",
+        "meta.country_desc": "{country}の今日の主要ニュース。現地メディア{n}社の見出しを Global News Map が6時間ごとに更新します。",
+        "meta.country_desc_one": "{country}の今日の主要ニュース。現地メディア{n}社の見出しを Global News Map が6時間ごとに更新します。",  # no singular form
     },
     "ko": {
         "search_ph": "🔍 {n}개국과 뉴스 검색… ( / )",
@@ -497,6 +533,9 @@ STRINGS = {
         "cont.africa": "아프리카",
         "cont.middle-east": "중동",
         "cont.asia-pacific": "아시아·태평양",
+        "meta.country_title": "{country} 뉴스 — 뉴스 지도로 보는 오늘의 헤드라인",
+        "meta.country_desc": "{country}의 오늘 주요 헤드라인 — 현지 언론사 {n}곳의 기사를 Global News Map이 6시간마다 업데이트합니다.",
+        "meta.country_desc_one": "{country}의 오늘 주요 헤드라인 — 현지 언론사 {n}곳의 기사를 Global News Map이 6시간마다 업데이트합니다.",  # no singular form
     },
     "hi": {
         "search_ph": "🔍 {n} देशों और ख़बरों में खोजें… ( / )",
@@ -534,6 +573,9 @@ STRINGS = {
         "cont.africa": "अफ़्रीका",
         "cont.middle-east": "मध्य पूर्व",
         "cont.asia-pacific": "एशिया-प्रशांत",
+        "meta.country_title": "{country} समाचार — न्यूज़ मैप पर आज की सुर्खियाँ",
+        "meta.country_desc": "{country} की आज की प्रमुख सुर्खियाँ, {n} स्थानीय समाचार स्रोतों से — Global News Map हर 6 घंटे में अपडेट करता है।",
+        "meta.country_desc_one": "{country} की आज की प्रमुख सुर्खियाँ, {n} स्थानीय समाचार स्रोत से — Global News Map हर 6 घंटे में अपडेट करता है।",
     },
     "tr": {
         "search_ph": "🔍 {n} ülkede ve haberlerde ara… ( / )",
@@ -571,15 +613,42 @@ STRINGS = {
         "cont.africa": "Afrika",
         "cont.middle-east": "Orta Doğu",
         "cont.asia-pacific": "Asya-Pasifik",
+        "meta.country_title": "{country} Haberleri — Haber Haritasında Bugünün Manşetleri",
+        "meta.country_desc": "{country} için bugünün öne çıkan manşetleri: {n} yerel haber kaynağından, Global News Map tarafından her 6 saatte bir güncellenir.",
+        "meta.country_desc_one": "{country} için bugünün öne çıkan manşetleri: {n} yerel haber kaynağından, Global News Map tarafından her 6 saatte bir güncellenir.",  # no singular form
     },
 }
 
 
 def strings(lang):
-    """The full UI string table for lang, English-filled for missing keys."""
+    """The full UI string table for lang, English-filled for missing keys.
+    Server-only head-tag templates (meta.*, SMA-1092) stay out of it — the
+    client never renders them."""
     out = dict(STRINGS[DEFAULT_LANG])
     out.update(STRINGS.get(lang, {}))
-    return out
+    return {k: v for k, v in out.items() if not k.startswith("meta.")}
+
+
+# --- Country names + head tags (SMA-1092) -------------------------------------
+# CLDR display names per non-English language, generated by
+# scripts/make_country_names.py (static data; never a provider call).
+with open(os.path.join(config.APP_DIR, "country_names.json"), encoding="utf-8") as _f:
+    COUNTRY_NAMES = json.load(_f)
+
+
+def country_name(lang, admin, default):
+    """admin's display name in lang; default (the taxonomy label) for
+    English or a country the table lacks."""
+    return COUNTRY_NAMES.get(lang, {}).get(admin) or default
+
+
+def country_meta(lang, admin, label, n_sources):
+    """(title, description) for a country page in lang. English reproduces
+    the SMA-550 strings exactly."""
+    name = country_name(lang, admin, label)
+    key = "meta.country_desc_one" if n_sources == 1 else "meta.country_desc"
+    return (t(lang, "meta.country_title", country=name),
+            t(lang, key, country=name, n=n_sources))
 
 
 def t(lang, key, **kw):
