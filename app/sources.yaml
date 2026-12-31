@@ -1003,8 +1003,12 @@ continents:
               - name: Syria Direct
                 url: https://syriadirect.org/feed/
                 lang: en
-              - name: Enab Baladi
-                url: https://english.enabbaladi.net/feed/
+              # SMA-1104 (2026-12-31): Enab Baladi (english.enabbaladi.net/feed/)
+              # 403s the prod IP since Dec 24. North Press Agency (Syria-based
+              # news agency, English edition) replaces it: its WordPress feed
+              # reads 200 with fresh items (newest under 2h old).
+              - name: North Press Agency
+                url: https://npasyria.com/en/feed/
                 lang: en
           - name: Jordan
             sources:
@@ -1223,9 +1227,13 @@ continents:
               # national news site, not behind Cloudflare) replaces it.
               - name: DAP News
                 url: https://dap-news.com/feed/
-              - name: Phnom Penh Post
-                url: https://www.phnompenhpost.com/rss
-                lang: en
+              # SMA-1104 (2026-12-31): Phnom Penh Post (phnompenhpost.com/rss) removed --
+              # 403 on prod since Dec 21 (the URL now 301s with an empty body). No fresh
+              # English replacement with a working feed: Khmer Times, Fresh News and
+              # AKP 403 (Cloudflare); CamboJA News, VOD English, Cambodianess and
+              # Kiripost serve a JS reload challenge or no RSS; the Cambodia Daily feed
+              # is stale (newest item Dec 22). DAP News covers Cambodia alone; its old
+              # Phnom Penh Post rows are purged by the SMA-1054 source purge.
           - name: Thailand
             sources:
               - name: Bangkok Post
