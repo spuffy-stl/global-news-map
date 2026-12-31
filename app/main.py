@@ -1956,15 +1956,6 @@ def country_page(slug: str, request: Request):
     admin = country["name"]
     label = country.get("label") or admin
     n_sources = len(country.get("sources") or [])
-    source_word = "outlet" if n_sources == 1 else "outlets"
-    # SMA-550: query-shaped title — mirrors how people search for country news
-    # ("Japan News — Today's Headlines on the News Map"), not the old
-    # "headlines today" phrasing nobody types.
-    title = f"{label} News — Today's Headlines on the News Map"
-    description = (
-        f"Today's top headlines from {n_sources} local news {source_word} in {label}, "
-        "updated every 6 hours by the Global News Map."
-    )
     # SMA-1071: ?lang=<code> overrides the cookie/Accept-Language choice for
     # this request and is self-canonical; an unsupported value is ignored
     # (negotiated language, canonical = the bare URL), so it cannot mint an
@@ -1973,6 +1964,14 @@ def country_page(slug: str, request: Request):
     url_lang = _url_lang(request)
     lang = url_lang or _request_lang(request)
     canonical_lang = url_lang or i18n.DEFAULT_LANG
+    # SMA-550: query-shaped title — mirrors how people search for country news
+    # ("Japan News — Today's Headlines on the News Map"), not the old
+    # "headlines today" phrasing nobody types. SMA-1092: a ?lang= variant
+    # gets its title/description/OG tags and country name in that language
+    # (static templates + CLDR names); the bare URL stays English for every
+    # visitor, like its canonical.
+    title, description = i18n.country_meta(canonical_lang, admin, label, n_sources)
+    local_label = i18n.country_name(canonical_lang, admin, label)
     items = db.get_headlines("country", admin, 15)
     cards = "\n".join(
         _panel_card(it, "country", lang) for it in i18n.localize(items, lang, _ua(request))
@@ -1995,7 +1994,7 @@ def country_page(slug: str, request: Request):
     # SMA-692: a country with no fresh stories is delisted — noindex the
     # page (it is also out of the sitemap) instead of presenting stale or
     # empty content as a live news page.
-    head_extra = _country_jsonld(slug, label, heading, lead, items, updated,
+    head_extra = _country_jsonld(slug, local_label, heading, lead, items, updated,
                                  lang=canonical_lang)
     # SMA-1069: RSS autodiscovery for this country's feed.
     head_extra += (
@@ -2015,6 +2014,8 @@ def country_page(slug: str, request: Request):
             initial_country=admin,
             body_prefix=nav,
             head_extra=head_extra,
+            # The client re-titles the panel with the taxonomy label on boot;
+            # matching it avoids a visible name flip (SMA-1092: head only).
             panel_title=label,
             panel_meta=f"{i18n.t(lang, 'stories', n=len(items))} · {region_name}",
             stories_html=stories_html,

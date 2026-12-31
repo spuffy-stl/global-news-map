@@ -245,6 +245,20 @@ body {
 .follow-strip li a.active { background: #fbbf24; border-color: #fbbf24; color: #1f1400; }
 .follow-strip .ts-count.fs-new { color: #34d399; }
 .follow-strip li a.active .ts-count { color: #1f1400; }
+/* SMA-1103: each row is the country + new count over its latest headline
+   (one ellipsised line, height fixed from first paint — no shift when the
+   headline fills in). Rows are >= 44px tap targets. */
+.follow-strip li a {
+  flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
+  min-height: 44px; max-width: 280px; border-radius: 12px; white-space: normal;
+}
+.follow-strip .fs-top { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.follow-strip .fs-headline {
+  display: block; max-width: 100%; height: 1.35em; line-height: 1.35em;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12px; font-weight: 500; color: #e5e7eb;
+}
+.follow-strip li a.active .fs-headline { color: #1f1400; }
 #followBtn.hidden { display: none; }
 .btn.follow {
   background: rgba(251, 191, 36, 0.1); color: #fde68a;
@@ -501,6 +515,7 @@ p.hint.hook {
   .zoom-tip { margin-left: 14px; }
   .trending-strip { flex-direction: column; align-items: stretch; gap: 6px; margin: 10px 10px 0; }
   .trending-strip ul { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; -webkit-overflow-scrolling: touch; }
+  .follow-strip li a { max-width: 72vw; } /* SMA-1103: next row peeks in */
   .topbar { flex-wrap: wrap; row-gap: 10px; }
   .search-wrap { order: 3; flex: 1 1 100%; max-width: none; margin: 0; }
   .search-item { min-height: 44px; } /* SMA-997: 44px suggestion tap targets */

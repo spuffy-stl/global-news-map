@@ -231,6 +231,7 @@
     if (via) params.via = via;
     trackEvent(following ? "follow_country" : "unfollow_country", params);
     paintFollowBtn();
+    renderFollowStrip("follow"); // SMA-1103: the strip appears (or updates) right away
   }
   if (followBtn) followBtn.addEventListener("click", function () {
     hideFollowPrompt();
@@ -425,7 +426,21 @@
     var label = n >= FOLLOW_COUNT_LIMIT ? FOLLOW_COUNT_LIMIT + "+" : String(n);
     return '<span class="ts-count fs-new">' + esc(tr("follow_new", "{n} new", { n: label })) + "</span>";
   }
-  function renderFollowStrip() {
+  // SMA-1103: follow_strip_shown was 0/7d with follows landing. The strip
+  // only rendered inside loadWorldHeadlines (the homepage world view), but
+  // every real follow happened on a /country/* landing and ~70% of
+  // sessions land on country/region pages — so a follower coming back the
+  // way they arrived never saw it. It now renders on every page load
+  // (homepage, country and region deep links) and right after a follow,
+  // and each row shows the country's latest headline, so the follow
+  // visibly pays off. The headline line is reserved from the first paint
+  // ("…" until the fetch lands), so filling it in never shifts the map.
+  var followLatest = {}; // admin -> newest headline title (this page load)
+  var FOLLOW_STRIP_LEVEL = window.GNM_INITIAL_COUNTRY ? "country"
+    : window.GNM_INITIAL_REGION ? "region"
+    : /^\/country\//.test(window.location.pathname || "/") ? "country"
+    : /^\/region\//.test(window.location.pathname || "/") ? "region" : "world";
+  function renderFollowStrip(via) {
     if (!followStrip) return;
     var follows = getFollows();
     if (!follows.length) {
@@ -436,16 +451,19 @@
     var links = follows.map(function (admin) {
       var f = continents.length ? findCountry(admin) : null;
       var label = f ? (f.country.label || admin) : admin;
+      var latest = followLatest[admin];
       return '<li><a href="/country/' + esc(countrySlug(admin)) + '" data-country="' + esc(admin) + '"' +
         (admin === active.country ? ' class="active"' : "") + ">" +
-        esc(label) + followCountHTML(followCounts[admin]) + "</a></li>";
+        '<span class="fs-top">' + esc(label) + followCountHTML(followCounts[admin]) + "</span>" +
+        '<span class="fs-headline"' + (latest ? ' title="' + esc(latest) + '"' : "") + ">" +
+        esc(latest == null ? "…" : (latest || tr("no_stories", "No stories yet"))) + "</span></a></li>";
     }).join("");
     followStrip.innerHTML = '<span id="followLabel" class="ts-label">' +
       esc(tr("you_follow", "⭐ You follow")) + "</span><ul>" + links + "</ul>";
     followStrip.classList.remove("hidden");
     if (!followStripShownFired) {
       followStripShownFired = true;
-      trackEvent("follow_strip_shown", { count: follows.length });
+      trackEvent("follow_strip_shown", { count: follows.length, level: FOLLOW_STRIP_LEVEL, via: via || "load" });
     }
     follows.forEach(function (admin) {
       if (followCountsStarted[admin]) return;
@@ -454,7 +472,11 @@
       fetch("/api/headlines?country=" + encodeURIComponent(admin) + "&limit=" + FOLLOW_COUNT_LIMIT)
         .then(function (r) { return r.ok ? r.json() : []; })
         .then(function (items) {
-          followCounts[admin] = (items || []).filter(isNewStory).length;
+          items = items || [];
+          followCounts[admin] = items.filter(isNewStory).length;
+          // Newest first (db.get_headlines order); original-language title —
+          // no translation spend for the strip.
+          followLatest[admin] = items.length ? (items[0].title || "") : "";
           renderFollowStrip();
         })
         .catch(function () { /* leave the row count-less; the link still works */ });
@@ -587,6 +609,10 @@
   var deepLinkBoot = !!(window.GNM_INITIAL_COUNTRY || window.GNM_INITIAL_REGION)
     || /^\/(country|region)\//.test(window.location.pathname || "/");
   if (!deepLinkBoot) startWorldHeadlinesOnce();
+  // SMA-1103: every landing — homepage or country/region deep link — shows
+  // the follow strip (no-op without follows). Labels repaint once the
+  // hierarchy arrives (boot chain below).
+  renderFollowStrip();
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
