@@ -35,7 +35,9 @@ body {
   -webkit-backdrop-filter: blur(14px);
 }
 .brand { display: flex; align-items: center; gap: 11px; }
-.brand h1 {
+/* SMA-1109: country pages demote the logo to .brand-name (their <h1> is
+   the page heading); it keeps the exact logo styling. */
+.brand h1, .brand .brand-name {
   font-size: 18px; margin: 0; font-weight: 700; letter-spacing: 0.015em;
   background: linear-gradient(90deg, #f2f7ff, #a9c8ee);
   -webkit-background-clip: text; background-clip: text; color: transparent;
@@ -322,6 +324,12 @@ body {
   border-bottom: 1px solid var(--line);
 }
 .country-nav .breadcrumb { margin: 0; }
+/* SMA-1109: country-page <h1> ("<Country> News — Today's Headlines"),
+   server-rendered above the nav so it survives the client's panel refetch. */
+.page-heading {
+  margin: 0; padding: 10px 16px 0;
+  font-size: 16px; font-weight: 700; line-height: 1.35; color: var(--ink);
+}
 .country-nav a.crumb { text-decoration: none; }
 .country-nav .pager { display: flex; align-items: center; gap: 10px; }
 /* SMA-791: same-region neighbor strip on country pages. Full-width row so

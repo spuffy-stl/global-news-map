@@ -620,13 +620,281 @@ STRINGS = {
 }
 
 
+# --- Country answer block (SMA-1109) ------------------------------------------
+# Server-only templates for the country page's <h1> and answer block
+# (question heading + extractive lead). Same facts as the SMA-1048 English
+# lead in every language; English reproduces it exactly. Templates carry
+# whole clauses so each language keeps its own word order. {where} is
+# answer.where filled with the country name and region — English uses the
+# taxonomy region, other languages the localized continent (cont.*), so the
+# lead never mixes languages. *_one keys are the n == 1 forms.
+ANSWER_STRINGS = {
+    "en": {
+        "answer.h1": "{country} News — Today's Headlines",
+        "answer.heading": "What’s happening in {country} today?",
+        "answer.where": "{country} ({region})",
+        "answer.stories": "{n} fresh stories",
+        "answer.stories_one": "{n} fresh story",
+        "answer.outlets": "{n} tracked local news outlets",
+        "answer.outlets_one": "{n} tracked local news outlet",
+        "answer.from_some": "from {p} of its {n} tracked local news outlets",
+        "answer.from_all": "from its {outlets}",
+        "answer.from_any": "from local news outlets",
+        "answer.lead": "As of {date}, the Global News Map has {stories} for {where} {from}.",
+        "answer.latest": " The latest headline is “{title}” from {source}.",
+        "answer.latest_nosrc": " The latest headline is “{title}”.",
+        "answer.empty": "As of {date}, there are no fresh headlines for {where} on the Global News Map — its {outlets} have not published recently. The page updates every 6 hours.",
+    },
+    "es": {
+        "answer.h1": "{country}: noticias y titulares de hoy",
+        "answer.heading": "{country}: ¿qué está pasando hoy?",
+        "answer.where": "{country} ({region})",
+        "answer.stories": "{n} noticias recientes",
+        "answer.stories_one": "{n} noticia reciente",
+        "answer.outlets": "{n} medios locales seguidos",
+        "answer.outlets_one": "{n} medio local seguido",
+        "answer.from_some": "de {p} de sus {n} medios locales seguidos",
+        "answer.from_all": "de {outlets}",
+        "answer.from_any": "de medios locales",
+        "answer.lead": "{where}: a {date}, Global News Map reúne {stories} {from}.",
+        "answer.latest": " El titular más reciente es «{title}», de {source}.",
+        "answer.latest_nosrc": " El titular más reciente es «{title}».",
+        "answer.empty": "{where}: a {date}, Global News Map no tiene titulares recientes de {outlets}. La página se actualiza cada 6 horas.",
+    },
+    "fr": {
+        "answer.h1": "Actualités {country} : les gros titres du jour",
+        "answer.heading": "{country} : que se passe-t-il aujourd’hui ?",
+        "answer.where": "{country} ({region})",
+        "answer.stories": "{n} articles récents",
+        "answer.stories_one": "{n} article récent",
+        "answer.outlets": "{n} médias locaux suivis",
+        "answer.outlets_one": "{n} média local suivi",
+        "answer.from_some": "provenant de {p} des {n} médias locaux suivis",
+        "answer.from_all": "provenant de {outlets}",
+        "answer.from_any": "provenant de médias locaux",
+        "answer.lead": "{where} : au {date}, Global News Map recense {stories} {from}.",
+        "answer.latest": " Le titre le plus récent : « {title} » ({source}).",
+        "answer.latest_nosrc": " Le titre le plus récent : « {title} ».",
+        "answer.empty": "{where} : au {date}, Global News Map n’affiche aucun titre récent provenant de {outlets}. La page est mise à jour toutes les 6 heures.",
+    },
+    "de": {
+        "answer.h1": "{country}: Nachrichten und Schlagzeilen von heute",
+        "answer.heading": "{country}: Was passiert heute?",
+        "answer.where": "{country} ({region})",
+        "answer.stories": "{n} aktuelle Meldungen",
+        "answer.stories_one": "{n} aktuelle Meldung",
+        # Dative: always follows "aus".
+        "answer.outlets": "{n} beobachteten lokalen Nachrichtenquellen",
+        "answer.outlets_one": "{n} beobachteten lokalen Nachrichtenquelle",
+        "answer.from_some": "aus {p} von {n} beobachteten lokalen Nachrichtenquellen",
+        "answer.from_all": "aus {outlets}",
+        "answer.from_any": "aus lokalen Nachrichtenquellen",
+        "answer.lead": "{where}: Stand {date} zeigt Global News Map {stories} {from}.",
+        "answer.latest": " Die neueste Schlagzeile: „{title}“ ({source}).",
+        "answer.latest_nosrc": " Die neueste Schlagzeile: „{title}“.",
+        "answer.empty": "{where}: Stand {date} zeigt Global News Map keine aktuellen Schlagzeilen aus {outlets}. Die Seite wird alle 6 Stunden aktualisiert.",
+    },
+    "pt": {
+        "answer.h1": "{country}: notícias e manchetes de hoje",
+        "answer.heading": "{country}: o que está acontecendo hoje?",
+        "answer.where": "{country} ({region})",
+        "answer.stories": "{n} notícias recentes",
+        "answer.stories_one": "{n} notícia recente",
+        "answer.outlets": "{n} veículos de imprensa locais acompanhados",
+        "answer.outlets_one": "{n} veículo de imprensa local acompanhado",
+        "answer.from_some": "de {p} dos {n} veículos de imprensa locais acompanhados",
+        "answer.from_all": "de {outlets}",
+        "answer.from_any": "de veículos de imprensa locais",
+        "answer.lead": "{where}: em {date}, o Global News Map reúne {stories} {from}.",
+        "answer.latest": " A manchete mais recente é “{title}”, de {source}.",
+        "answer.latest_nosrc": " A manchete mais recente é “{title}”.",
+        "answer.empty": "{where}: em {date}, o Global News Map não tem manchetes recentes de {outlets}. A página é atualizada a cada 6 horas.",
+    },
+    "it": {
+        "answer.h1": "{country}: notizie e titoli di oggi",
+        "answer.heading": "{country}: cosa succede oggi?",
+        "answer.where": "{country} ({region})",
+        "answer.stories": "{n} notizie recenti",
+        "answer.stories_one": "{n} notizia recente",
+        "answer.outlets": "{n} testate locali monitorate",
+        "answer.outlets_one": "{n} testata locale monitorata",
+        "answer.from_some": "da {p} delle {n} testate locali monitorate",
+        "answer.from_all": "da {outlets}",
+        "answer.from_any": "da testate locali",
+        "answer.lead": "{where}: al {date}, Global News Map raccoglie {stories} {from}.",
+        "answer.latest": " Il titolo più recente è «{title}» di {source}.",
+        "answer.latest_nosrc": " Il titolo più recente è «{title}».",
+        "answer.empty": "{where}: al {date}, Global News Map non ha titoli recenti da {outlets}. La pagina si aggiorna ogni 6 ore.",
+    },
+    "ar": {
+        # Counts in parentheses (as in meta.country_desc) sidestep Arabic
+        # number agreement.
+        "answer.h1": "أخبار {country}: عناوين اليوم",
+        "answer.heading": "ماذا يحدث في {country} اليوم؟",
+        "answer.where": "{country} ({region})",
+        "answer.stories": "أخبار حديثة ({n})",
+        "answer.outlets": "وسائل الإعلام المحلية المتابَعة ({n})",
+        "answer.from_some": "من {p} من أصل {n} من وسائل الإعلام المحلية المتابَعة",
+        "answer.from_all": "من {outlets}",
+        "answer.from_any": "من وسائل الإعلام المحلية",
+        "answer.lead": "{where}: حتى {date}، يعرض Global News Map {stories} {from}.",
+        "answer.latest": " أحدث عنوان هو «{title}» من {source}.",
+        "answer.latest_nosrc": " أحدث عنوان هو «{title}».",
+        "answer.empty": "{where}: حتى {date}، لا توجد على Global News Map عناوين حديثة من {outlets}. تُحدَّث الصفحة كل 6 ساعات.",
+    },
+    "ru": {
+        # Counts in parentheses sidestep Russian plural forms; СМИ is
+        # indeclinable, so the genitive after «из» reads naturally.
+        "answer.h1": "{country}: новости и главные заголовки дня",
+        "answer.heading": "{country}: что происходит сегодня?",
+        "answer.where": "{country} ({region})",
+        "answer.stories": "свежие материалы ({n})",
+        "answer.outlets": "отслеживаемых местных СМИ ({n})",
+        "answer.from_some": "из {p} из {n} отслеживаемых местных СМИ",
+        "answer.from_all": "из {outlets}",
+        "answer.from_any": "из местных СМИ",
+        "answer.lead": "{where}: на {date} Global News Map показывает {stories} {from}.",
+        "answer.latest": " Последний заголовок — «{title}» ({source}).",
+        "answer.latest_nosrc": " Последний заголовок — «{title}».",
+        "answer.empty": "{where}: на {date} на Global News Map нет свежих заголовков из {outlets}. Страница обновляется каждые 6 часов.",
+    },
+    "zh": {
+        "answer.h1": "{country}新闻：今日头条",
+        "answer.heading": "{country}今天发生了什么？",
+        "answer.where": "{country}（{region}）",
+        "answer.stories": "{n}条最新新闻",
+        "answer.outlets": "{n}家追踪的当地新闻媒体",
+        "answer.from_some": "来自其追踪的{n}家当地新闻媒体中的{p}家",
+        "answer.from_all": "来自{outlets}",
+        "answer.from_any": "来自当地新闻媒体",
+        "answer.lead": "截至{date}，Global News Map 收录了{where}{from}的{stories}。",
+        "answer.latest": "最新头条是{source}的“{title}”。",
+        "answer.latest_nosrc": "最新头条是“{title}”。",
+        "answer.empty": "截至{date}，Global News Map 上暂无{where}的最新头条——{outlets}近期没有发布新内容。本页每 6 小时更新一次。",
+    },
+    "ja": {
+        "answer.h1": "{country}のニュース：今日のヘッドライン",
+        "answer.heading": "{country}では今日何が起きているのか？",
+        "answer.where": "{country}（{region}）",
+        "answer.stories": "最新ニュース{n}件",
+        "answer.outlets": "追跡中の現地メディア{n}社",
+        "answer.from_some": "追跡中の現地メディア{n}社のうち{p}社から",
+        "answer.from_all": "{outlets}から",
+        "answer.from_any": "現地メディアから",
+        "answer.lead": "{date}現在、Global News Map には{where}の{stories}が{from}届いています。",
+        "answer.latest": "最新の見出しは{source}の「{title}」です。",
+        "answer.latest_nosrc": "最新の見出しは「{title}」です。",
+        "answer.empty": "{date}現在、Global News Map には{where}の最新ニュースがありません。{outlets}は最近記事を公開していません。このページは6時間ごとに更新されます。",
+    },
+    "ko": {
+        "answer.h1": "{country} 뉴스: 오늘의 헤드라인",
+        "answer.heading": "오늘 {country}에서는 무슨 일이 일어나고 있을까요?",
+        "answer.where": "{country}({region})",
+        "answer.stories": "최신 기사 {n}건",
+        "answer.stories_one": "최신 기사 {n}건",  # no singular form
+        "answer.outlets": "추적 중인 현지 언론사 {n}곳",
+        "answer.outlets_one": "추적 중인 현지 언론사 {n}곳",  # no singular form
+        "answer.from_some": "추적 중인 현지 언론사 {n}곳 중 {p}곳에서",
+        "answer.from_all": "{outlets}에서",
+        "answer.from_any": "현지 언론사에서",
+        "answer.lead": "{date} 기준 Global News Map에는 {from} 수집한 {where} {stories}이 있습니다.",
+        "answer.latest": " 가장 최근 헤드라인은 {source}의 “{title}”입니다.",
+        "answer.latest_nosrc": " 가장 최근 헤드라인은 “{title}”입니다.",
+        "answer.empty": "{date} 기준 Global News Map에는 {where}의 최신 헤드라인이 없습니다. {outlets}이 최근 기사를 게시하지 않았습니다. 이 페이지는 6시간마다 업데이트됩니다.",
+    },
+    "hi": {
+        "answer.h1": "{country} समाचार: आज की सुर्खियाँ",
+        "answer.heading": "आज {country} में क्या हो रहा है?",
+        "answer.where": "{country} ({region})",
+        "answer.stories": "{n} ताज़ा ख़बरें",
+        "answer.stories_one": "{n} ताज़ा ख़बर",
+        # Oblique case: always followed by "से".
+        "answer.outlets": "{n} ट्रैक किए गए स्थानीय समाचार स्रोतों",
+        "answer.outlets_one": "{n} ट्रैक किए गए स्थानीय समाचार स्रोत",
+        "answer.from_some": "अपने {n} ट्रैक किए गए स्थानीय समाचार स्रोतों में से {p} से",
+        "answer.from_all": "{outlets} से",
+        "answer.from_any": "स्थानीय समाचार स्रोतों से",
+        "answer.lead": "{date} तक, Global News Map पर {where} के लिए {from} {stories} हैं।",
+        "answer.lead_one": "{date} तक, Global News Map पर {where} के लिए {from} {stories} है।",
+        "answer.latest": " सबसे ताज़ा सुर्ख़ी {source} की “{title}” है।",
+        "answer.latest_nosrc": " सबसे ताज़ा सुर्ख़ी “{title}” है।",
+        "answer.empty": "{date} तक, Global News Map पर {where} की कोई ताज़ा सुर्ख़ी नहीं है — {outlets} से हाल में कुछ प्रकाशित नहीं हुआ। यह पेज हर 6 घंटे में अपडेट होता है।",
+    },
+    "tr": {
+        # Turkish takes no plural after a number; ablative is in the template.
+        "answer.h1": "{country} Haberleri: Bugünün Manşetleri",
+        "answer.heading": "{country} gündemi: bugün neler oluyor?",
+        "answer.where": "{country} ({region})",
+        "answer.stories": "{n} güncel haber",
+        "answer.outlets": "takip edilen {n} yerel haber kaynağı",
+        "answer.from_some": "takip edilen {n} yerel haber kaynağının {p} tanesinden",
+        "answer.from_all": "takip edilen {n} yerel haber kaynağından",
+        "answer.from_any": "yerel haber kaynaklarından",
+        "answer.lead": "{where}: {date} itibarıyla Global News Map'te {from} gelen {stories} bulunuyor.",
+        "answer.latest": " En son manşet {source} kaynağından: “{title}”.",
+        "answer.latest_nosrc": " En son manşet: “{title}”.",
+        "answer.empty": "{where}: {date} itibarıyla Global News Map'te güncel manşet yok; {outlets} son zamanlarda haber yayımlamadı. Sayfa her 6 saatte bir güncellenir.",
+    },
+}
+for _code, _table in ANSWER_STRINGS.items():
+    STRINGS[_code].update(_table)
+
+# Long-form dates for the answer lead (SMA-1109). English keeps the SMA-1048
+# "January 1, 2027"; month names are static (no locale dependency).
+_MONTHS = {
+    "es": "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre",
+    "fr": "janvier février mars avril mai juin juillet août septembre octobre novembre décembre",
+    "de": "Januar Februar März April Mai Juni Juli August September Oktober November Dezember",
+    "pt": "janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro",
+    "it": "gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre",
+    "ar": "يناير فبراير مارس أبريل مايو يونيو يوليو أغسطس سبتمبر أكتوبر نوفمبر ديسمبر",
+    "ru": "января февраля марта апреля мая июня июля августа сентября октября ноября декабря",
+    "hi": "जनवरी फ़रवरी मार्च अप्रैल मई जून जुलाई अगस्त सितंबर अक्टूबर नवंबर दिसंबर",
+    "tr": "Ocak Şubat Mart Nisan Mayıs Haziran Temmuz Ağustos Eylül Ekim Kasım Aralık",
+}
+_MONTHS = {code: names.split() for code, names in _MONTHS.items()}
+
+
+def format_date(lang, dt):
+    """dt as a long-form date in lang (e.g. fr '1er janvier 2027')."""
+    d, m, y = dt.day, dt.month, dt.year
+    if lang in ("zh", "ja"):
+        return f"{y}年{m}月{d}日"
+    if lang == "ko":
+        return f"{y}년 {m}월 {d}일"
+    if lang not in _MONTHS:
+        return dt.strftime("%B %-d, %Y")
+    month = _MONTHS[lang][m - 1]
+    if lang == "fr" and d == 1:
+        return f"1er {month} {y}"
+    if lang == "it" and d == 1:
+        return f"1º {month} {y}"
+    if lang in ("es", "pt"):
+        return f"{d} de {month} de {y}"
+    if lang == "de":
+        return f"{d}. {month} {y}"
+    if lang == "ru":
+        return f"{d} {month} {y} г."
+    return f"{d} {month} {y}"
+
+
+def t_n(lang, key, n, **kw):
+    """t() choosing key + '_one' when n == 1 and lang defines that form."""
+    if n == 1 and key + "_one" in STRINGS.get(lang, {}):
+        key += "_one"
+    return t(lang, key, n=n, **kw)
+
+
+_SERVER_ONLY = ("meta.", "answer.")
+
+
 def strings(lang):
     """The full UI string table for lang, English-filled for missing keys.
-    Server-only head-tag templates (meta.*, SMA-1092) stay out of it — the
-    client never renders them."""
+    Server-only templates (meta.* head tags, SMA-1092; answer.* country
+    answer block, SMA-1109) stay out of it — the client never renders them."""
     out = dict(STRINGS[DEFAULT_LANG])
     out.update(STRINGS.get(lang, {}))
-    return {k: v for k, v in out.items() if not k.startswith("meta.")}
+    return {k: v for k, v in out.items() if not k.startswith(_SERVER_ONLY)}
 
 
 # --- Country names + head tags (SMA-1092) -------------------------------------
@@ -653,9 +921,13 @@ def country_meta(lang, admin, label, n_sources):
 
 def t(lang, key, **kw):
     s = STRINGS.get(lang, {}).get(key) or STRINGS[DEFAULT_LANG][key]
-    for k, v in kw.items():
-        s = s.replace("{" + k + "}", str(v))
-    return s
+    # Single pass, so a value containing "{...}" (a headline, SMA-1109) is
+    # never itself substituted.
+    return _PLACEHOLDER_RE.sub(
+        lambda m: str(kw[m.group(1)]) if m.group(1) in kw else m.group(0), s)
+
+
+_PLACEHOLDER_RE = re.compile(r"\{(\w+)\}")
 
 
 # --- Language detection ------------------------------------------------------
