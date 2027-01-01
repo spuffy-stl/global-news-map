@@ -561,12 +561,18 @@ def _country_path(slug, lang=i18n.DEFAULT_LANG):
 def _hreflang_links(slug):
     """SMA-1071: the full hreflang alternate set for a country page — one
     per supported language plus x-default (the bare English URL)."""
-    links = [
-        f'<link rel="alternate" hreflang="{code}" href="{SITE_URL}{_country_path(slug, code)}">'
-        for code in i18n.LANGUAGES
-    ]
-    links.append(f'<link rel="alternate" hreflang="x-default" href="{SITE_URL}{_country_path(slug)}">')
-    return "\n" + "\n".join(links)
+    return "\n" + "\n".join(
+        f'<link rel="alternate" hreflang="{code}" href="{href}">'
+        for code, href in _hreflang_alternates(slug)
+    )
+
+
+def _hreflang_alternates(slug):
+    """(hreflang, absolute URL) pairs for a country page — the one source
+    for both its <link> tags and its sitemap xhtml:link set (SMA-1110)."""
+    pairs = [(code, SITE_URL + _country_path(slug, code)) for code in i18n.LANGUAGES]
+    pairs.append(("x-default", SITE_URL + _country_path(slug)))
+    return pairs
 
 
 def _ua(request):
@@ -654,7 +660,7 @@ def _localize_shell(page, lang, pref):
 def _app_page(title=None, description=None, canonical_path="/",
               initial_country=None, initial_region=None, body_prefix="", head_extra="",
               body_suffix="", panel_title=None, panel_meta=None, stories_html=None,
-              lang=i18n.DEFAULT_LANG, lang_pref=None):
+              lang=i18n.DEFAULT_LANG, lang_pref=None, page_heading=None):
     """Render the interactive app shell with per-page head tags (SMA-380,
     SMA-399). When initial_country (an ADMIN name) is given, the client boots
     straight into that country view; initial_region (a (cont_slug, region_slug)
@@ -665,7 +671,9 @@ def _app_page(title=None, description=None, canonical_path="/",
     with real markup inside #stories (wrapped in a [data-ssr] block), so
     first paint — and Googlebot's render — shows actual headlines instead
     of a 'Loading headlines…' shell; renderStories() replaces the block on
-    the first fetch."""
+    the first fetch. SMA-1109: page_heading becomes the page's <h1> (above
+    body_prefix) and the topbar's "Global News Map" logo is demoted to a
+    styled <p>, so the page has exactly one, page-specific <h1>."""
     page = (
         INDEX_HTML.replace(
             GA4_PLACEHOLDER,
@@ -738,6 +746,11 @@ def _app_page(title=None, description=None, canonical_path="/",
             '<p class="hint">Select a region on the map to see its top headlines.</p>',
             '<div data-ssr="1">' + stories_html + "</div>",
         )
+    if page_heading is not None:
+        page = page.replace(
+            "<h1>Global News Map</h1>", '<p class="brand-name">Global News Map</p>', 1)
+        body_prefix = (f'<h1 class="page-heading">{html.escape(page_heading)}</h1>\n'
+                       + body_prefix)
     if body_prefix:
         page = page.replace("<body>", "<body>\n" + body_prefix, 1)
     if body_suffix:
@@ -1017,9 +1030,27 @@ def sitemap():
         key = "/region/" + region["slug"]
         if latest > page_lastmod.get(key, ""):
             page_lastmod[key] = latest
+    # SMA-1110: with translation on, every country URL (bare + each ?lang=
+    # variant) lists the page's full hreflang set as xhtml:link alternates —
+    # the same pairs as its <link rel="alternate"> tags (_hreflang_alternates).
+    # Pages without ?lang= variants (/, /top, /world-in-5, regions) get none.
+    x = lambda v: xml_escape(v, {'"': "&quot;"})
+    alternates = {}
+    if config.TRANSLATION_ENABLED:
+        for path in country_paths:
+            alternates[path] = "".join(
+                f'<xhtml:link rel="alternate" hreflang="{code}" '
+                f'href="{x(href)}"/>'
+                for code, href in _hreflang_alternates(path.rsplit("/", 1)[1])
+            )
+
+    def url_entry(path, loc):
+        return (f'  <url><loc>{x(base + loc)}</loc>'
+                f'<lastmod>{page_lastmod.get(path, lastmod)}</lastmod>'
+                f'{alternates.get(path, "")}</url>\n')
+
     urls = "".join(
-        f'  <url><loc>{base}{path}</loc>'
-        f'<lastmod>{page_lastmod.get(path, lastmod)}</lastmod></url>\n'
+        url_entry(path, path)
         for path in ["/", "/top", "/world-in-5"] + country_paths + region_paths
     )
     # SMA-1071: the ?lang= variants of every listed country page (crawlers'
@@ -1027,14 +1058,15 @@ def sitemap():
     # /robots.txt is Cloudflare's, so they ride in this sitemap.
     if config.TRANSLATION_ENABLED:
         urls += "".join(
-            f'  <url><loc>{base}{path}?lang={code}</loc>'
-            f'<lastmod>{page_lastmod.get(path, lastmod)}</lastmod></url>\n'
+            url_entry(path, f"{path}?lang={code}")
             for path in country_paths
             for code in i18n.LANGUAGES if code != i18n.DEFAULT_LANG
         )
     xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"'
+        + (' xmlns:xhtml="http://www.w3.org/1999/xhtml"' if alternates else "")
+        + ">\n"
         + urls
         + "</urlset>"
     )
@@ -1833,39 +1865,38 @@ def _plural(n, one, many):
     return f"{n} {one if n == 1 else many}"
 
 
-def _country_answer(label, region_name, n_sources, items):
+def _country_answer(label, region_name, n_sources, items, lang=i18n.DEFAULT_LANG):
     """SMA-1048: (heading, lead) plain text for the country answer block.
 
     Extractive/template only — counts, outlet names and the newest headline
     all come from `items` (the stories already rendered on the page); no
-    model calls. Thin data stays truthful: 0 items never says '0 stories'."""
-    heading = f"What’s happening in {label} today?"
-    today = datetime.now(timezone.utc).strftime("%B %-d, %Y")
-    where = f"{label} ({region_name})" if region_name else label
+    model calls. Thin data stays truthful: 0 items never says '0 stories'.
+    SMA-1109: rendered in lang from the static i18n answer.* templates
+    (label and region_name already in lang); English is unchanged."""
+    T = lambda key, **kw: i18n.t(lang, key, **kw)
+    heading = T("answer.heading", country=label)
+    today = i18n.format_date(lang, datetime.now(timezone.utc))
+    where = T("answer.where", country=label, region=region_name) if region_name else label
     if not items:
-        outlets = _plural(n_sources, "tracked local news outlet", "tracked local news outlets")
-        lead = (
-            f"As of {today}, there are no fresh headlines for {where} on the Global "
-            f"News Map — its {outlets} have not published recently. "
-            "The page updates every 6 hours."
-        )
-        return heading, lead
+        outlets = i18n.t_n(lang, "answer.outlets", n_sources)
+        return heading, T("answer.empty", date=today, where=where, outlets=outlets)
     publishing = len({it.get("source") for it in items if it.get("source")})
     if publishing and publishing < n_sources:
-        from_outlets = f"from {publishing} of its {n_sources} tracked local news outlets"
+        from_outlets = T("answer.from_some", p=publishing, n=n_sources)
     elif publishing:
-        from_outlets = "from its " + _plural(
-            publishing, "tracked local news outlet", "tracked local news outlets")
+        from_outlets = T("answer.from_all", n=publishing,
+                         outlets=i18n.t_n(lang, "answer.outlets", publishing))
     else:
-        from_outlets = "from local news outlets"
-    lead = (
-        f"As of {today}, the Global News Map has "
-        f"{_plural(len(items), 'fresh story', 'fresh stories')} for {where} {from_outlets}."
-    )
+        from_outlets = T("answer.from_any")
+    stories = i18n.t_n(lang, "answer.stories", len(items))
+    lead = i18n.t_n(lang, "answer.lead", len(items), date=today, stories=stories,
+                    where=where, **{"from": from_outlets})
     top = items[0]
     if top.get("title"):
-        lead += f" The latest headline is “{top['title']}”"
-        lead += f" from {top['source']}." if top.get("source") else "."
+        if top.get("source"):
+            lead += T("answer.latest", title=top["title"], source=top["source"])
+        else:
+            lead += T("answer.latest_nosrc", title=top["title"])
     return heading, lead
 
 
@@ -1880,8 +1911,9 @@ def _country_summary(heading, lead, items, updated=None):
     so crawlers, no-JS readers, and AI assistants fetching the raw HTML all
     see it; the client's first fetch replaces the panel content as before.
     Everything comes from the same `items` already rendered on the page —
-    nothing invented, rendered per request. Stays English (the SEO/answer
-    surface) on every UI language. Class names are stable for SMA-1050."""
+    nothing invented, rendered per request. heading/lead follow the URL's
+    language (?lang=, SMA-1109) — the bare URL stays English on every UI
+    language, like its head tags. Class names are stable for SMA-1050."""
     top = "".join(
         '<li class="answer-item">'
         f'<a href="{html.escape(it.get("url") or "#", quote=True)}" target="_blank" '
@@ -1985,11 +2017,20 @@ def country_page(slug: str, request: Request):
     region_name = _region.get("name") or _region["slug"]
     # SMA-1048: answer-shaped summary (question heading, extractive lead,
     # "5 things" list) + a WebPage/ItemList JSON-LD graph sharing the same text.
-    heading, lead = _country_answer(label, region_name, n_sources, items)
+    # SMA-1109: in the URL's language, like the head tags (English keeps the
+    # taxonomy region; other languages name the localized continent).
+    where_name = (region_name if canonical_lang == i18n.DEFAULT_LANG
+                  else i18n.t(canonical_lang, "cont." + _cont["slug"]))
+    heading, lead = _country_answer(local_label, where_name, n_sources, items,
+                                    lang=canonical_lang)
     stories_html = _country_summary(heading, lead, items, updated) + cards
     # SMA-505: server-rendered breadcrumb + prev/next links. Real <a> tags
     # (the client's breadcrumb is buttons, invisible to crawlers) so organic
     # landings have an onward path and crawlers can follow country pages.
+    # SMA-1109: the page's <h1> names the country and today's headlines in
+    # the URL's language. It sits above the nav (outside #stories, which the
+    # client's first fetch replaces) so it survives JS rendering.
+    page_h1 = i18n.t(canonical_lang, "answer.h1", country=local_label)
     nav = _country_nav(slug)
     # SMA-692: a country with no fresh stories is delisted — noindex the
     # page (it is also out of the sitemap) instead of presenting stale or
@@ -2013,6 +2054,7 @@ def country_page(slug: str, request: Request):
             canonical_path=_country_path(slug, canonical_lang),
             initial_country=admin,
             body_prefix=nav,
+            page_heading=page_h1,
             head_extra=head_extra,
             # The client re-titles the panel with the taxonomy label on boot;
             # matching it avoids a visible name flip (SMA-1092: head only).
