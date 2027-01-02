@@ -42,6 +42,7 @@ EVENTS = ["select_region", "click_story",
           "expand_summary",  # SMA-1050: country-card summary expander
           "share_story",  # SMA-1051: per-story share (card + /story/<id> page)
           "world5_view", "world5_share", "world5_country_click",  # SMA-1049: /world-in-5 page (inline ga() in app/main.py)
+          "world5_teaser_click",  # SMA-1117: homepage World in 5 teaser
           ]  # SMA-489: full drill-down funnel per view level
 
 # SMA-1065: custom events are read for yesterday AND the last 7 days, in one
@@ -217,6 +218,49 @@ def segment_event_lines(rest, dd, err=None):
     return out
 
 
+# SMA-1118: the combined "Top landing pages by channel" list is all Direct
+# (bot-dominated), so the channels that matter for growth never show. One
+# query for just these channels, grouped client-side into a top-N per channel.
+LANDING_CHANNELS = ["AI Assistant", "Organic Search"]
+LANDING_TOP_N = 5
+
+
+def channel_landing_body():
+    return {
+        "dateRanges": [{"startDate": "7daysAgo", "endDate": "yesterday"}],
+        "dimensions": [{"name": "sessionDefaultChannelGroup"}, {"name": "landingPage"}],
+        "metrics": [{"name": "sessions"}, {"name": "engagedSessions"}],
+        "dimensionFilter": {"filter": {
+            "fieldName": "sessionDefaultChannelGroup",
+            "inListFilter": {"values": LANDING_CHANNELS},
+        }},
+        "orderBys": [{"metric": {"metricName": "sessions"}, "desc": True}],
+        "limit": 100,
+    }
+
+
+def channel_landing_lines(report, err=None):
+    """SMA-1118: one compact line per LANDING_CHANNELS channel — its top
+    LANDING_TOP_N landing pages as `page sessions/engaged`. Lines ADDED
+    after the combined list (existing lines untouched)."""
+    head = ("Top landing pages, AI Assistant / Organic Search (last 7 days; "
+            "page sessions/engaged):")
+    if report is None:
+        return [head, f"- unavailable ({(err or '')[:120]})"]
+    per = {c: [] for c in LANDING_CHANNELS}
+    for dims, vals in rows(report):
+        if len(dims) >= 2 and dims[0] in per:
+            per[dims[0]].append((int(vals[0]), int(vals[1]), dims[1] or "(not set)"))
+    out = [head]
+    for chan in LANDING_CHANNELS:
+        pages = sorted(per[chan], key=lambda p: (-p[0], -p[1], p[2]))
+        total_s = sum(p[0] for p in pages)
+        total_e = sum(p[1] for p in pages)
+        top = ", ".join(f"{page} {sess}/{eng}" for sess, eng, page in pages[:LANDING_TOP_N])
+        out.append(f"- {chan} ({total_s} sessions, {total_e} engaged): {top or 'none'}")
+    return out
+
+
 def main():
     with open(CONFIG) as f:
         pid = json.load(f)["property_id"]
@@ -269,6 +313,12 @@ def main():
         "orderBys": [{"metric": {"metricName": "sessions"}, "desc": True}],
         "limit": 10,
     })
+    # SMA-1118: AI Assistant / Organic Search landing pages (never blocks).
+    chan_landing, chan_landing_err = None, None
+    try:
+        chan_landing = run_report(token, pid, channel_landing_body())
+    except RuntimeError as e:
+        chan_landing_err = str(e)
     # SMA-814: country x channel engagement, so a 0-engagement cell (e.g. the
     # Nov 8-9 China · Direct wave) is visible at a glance. Falls back to
     # country-only if the API rejects the combination.
@@ -377,6 +427,7 @@ def main():
     lines.append("Top landing pages by channel (last 7 days):")
     for dims, vals in rows(landing):
         lines.append(f"- {dims[0]} · {dims[1]}: {vals[0]} sessions, {vals[1]} engaged")
+    lines.extend(channel_landing_lines(chan_landing, chan_landing_err))
     lines.append("")
     if geo_fallback:
         lines.append("Top countries (last 7 days; country x channel rejected: "

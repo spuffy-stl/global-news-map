@@ -116,6 +116,23 @@ class RemovedSourceTest(_PurgeCase):
         self.assertEqual(db.purge_unconfigured_sources(configured), 1)
         self.assertEqual(self.rows(ES), [("Diario La Página", "Kept")])
 
+    def test_replaced_sources_purged_with_real_config(self):
+        # SMA-1111: Premium Times -> Vanguard (Nigeria), Netgazeti -> Civil.ge
+        # (Georgia). A replacement is a removal under a new name, so the old
+        # outlet's rows go on the next startup/crawl.
+        for country, old, new in (("Nigeria", "Premium Times", "Vanguard"),
+                                  ("Georgia", "Netgazeti", "Civil.ge")):
+            for src in (old, new):
+                db.upsert_headline(country=country, title=src, summary="",
+                                   url="https://x.example/" + src, source=src,
+                                   published_at=None, **LOC)
+        configured = config.configured_sources()
+        self.assertNotIn("Premium Times", configured["Nigeria"])
+        self.assertNotIn("Netgazeti", configured["Georgia"])
+        self.assertEqual(db.purge_unconfigured_sources(configured), 2)
+        self.assertEqual(self.rows("Nigeria"), [("Vanguard", "Vanguard")])
+        self.assertEqual(self.rows("Georgia"), [("Civil.ge", "Civil.ge")])
+
     def test_empty_config_is_a_no_op(self):
         self.crawl([_feed(self.A, "Keep", [ES])], self.BODIES)
         self.assertEqual(db.purge_unconfigured_sources({}), 0)

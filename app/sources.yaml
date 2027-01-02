@@ -538,8 +538,9 @@ continents:
                 lang: en
           - name: Georgia
             sources:
-              - name: Netgazeti
-                url: https://www.netgazeti.ge/feed/
+              - name: Civil.ge
+                url: https://civil.ge/feed
+                lang: en
               # Interpressnews (largest agency) has no RSS feed.
               - name: Publika
                 url: https://publika.ge/feed/
@@ -616,8 +617,8 @@ continents:
               - name: Punch
                 url: https://rss.punchng.com/v1/category/latest_news
                 lang: en
-              - name: Premium Times
-                url: https://www.premiumtimesng.com/feed
+              - name: Vanguard
+                url: https://www.vanguardngr.com/feed/
                 lang: en
           - name: Niger
             sources:

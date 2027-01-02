@@ -61,6 +61,7 @@ EVENTS = frozenset({
     "follow_country", "unfollow_country",  # SMA-927: country follow
     "follow_strip_shown", "follow_strip_click",  # SMA-927: homepage follow strip
     "follow_prompt_shown", "follow_prompt_dismissed",  # SMA-1049: follow prompt
+    "world5_teaser_click",  # SMA-1117: homepage World in 5 teaser
 })
 
 # Allowed prop keys -> max string length. Anything else is dropped.
@@ -222,6 +223,7 @@ INTERACTION_EVENTS = frozenset({
     "trending_click", "world_list_cta_click",
     "follow_country", "unfollow_country", "follow_strip_click",
     "follow_prompt_dismissed",
+    "world5_teaser_click",  # SMA-1117
 })
 # select_country / select_region are interactions EXCEPT the one boot fires
 # on a deep-link landing (/country/<slug>, /region/<slug>), which is

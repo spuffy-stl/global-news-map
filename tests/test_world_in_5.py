@@ -170,6 +170,55 @@ class WorldIn5Test(unittest.TestCase):
         sitemap = main.sitemap().body.decode("utf-8")
         self.assertIn("<loc>https://globalnewsmap.net/world-in-5</loc>", sitemap)
 
+    def _teaser(self, home):
+        m = re.search(r'<section id="world5Teaser".*?</section>', home, re.S)
+        self.assertIsNotNone(m, "homepage has no World in 5 teaser")
+        return m.group(0)
+
+    def test_homepage_teaser_shows_same_five_linking_to_countries(self):
+        # SMA-1117: SSR teaser with the /world-in-5 selection, each headline
+        # a real link to its country page, the heading a link to /world-in-5.
+        self._seed()
+        home = main.index(_request("/")).body.decode("utf-8")
+        teaser = self._teaser(home)
+        self.assertRegex(teaser, r'<h2 id="world5TeaserHead"><a href="/world-in-5"[^>]*>📰 World in 5')
+        links = re.findall(r'<li><a href="/country/([a-z-]+)"', teaser)
+        page = self._page()
+        self.assertEqual(links, re.findall(
+            r'class="w5-country" href="/country/([a-z-]+)" data-country="[^"]*">[^<]*</a> ·', page))
+        self.assertCountEqual(links, ["france", "japan", "nigeria", "brazil", "canada"])
+        for title in re.findall(r'<h2><a href="[^"]*" target="_blank" rel="noopener">([^<]*)</a>', page):
+            self.assertIn(f'<span class="w5t-title">{title}</span>', teaser)
+        # Between the strips and the map, inside the map column.
+        col = home[home.find('<section class="map-col">'):]
+        self.assertLess(col.find('id="followStrip"'), col.find('id="world5Teaser"'))
+        self.assertLess(col.find('id="world5Teaser"'), col.find('class="map-wrap"'))
+        self.assertLess(home.find('id="trendingStrip"'), home.find('id="world5Teaser"'))
+        # Click measurement (read by ga_report, SMA-1065 drift guard).
+        js = open(os.path.join(main.STATIC_DIR, "app.js"), encoding="utf-8").read()
+        self.assertIn('trackEvent("world5_teaser_click"', js)
+
+    def test_homepage_teaser_absent_without_headlines(self):
+        home = main.index(_request("/")).body.decode("utf-8")
+        self.assertNotIn('id="world5Teaser"', home)
+        self.assertIn('id="world5Link"', home)  # header link stays
+        saved = db.get_top_headlines
+        db.get_top_headlines = lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("db down"))
+        main._home_cache.clear()
+        try:
+            home = main.index(_request("/")).body.decode("utf-8")
+        finally:
+            db.get_top_headlines = saved
+        self.assertNotIn('id="world5Teaser"', home)
+
+    def test_homepage_teaser_escapes_text(self):
+        db.upsert_headline("europe", "western-europe", "France", '<img src=x onerror=1> & "q"',
+                           "", "https://example.com/x", "Src",
+                           datetime.now(timezone.utc).isoformat())
+        teaser = self._teaser(main.index(_request("/")).body.decode("utf-8"))
+        self.assertNotIn("<img src=x", teaser)
+        self.assertIn("&lt;img src=x onerror=1&gt; &amp; &quot;q&quot;", teaser)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -80,10 +80,14 @@ class CountryFollowTest(unittest.TestCase):
         self.assertIn("getFollows().indexOf(admin) !== -1", body)
         self.assertIn("sessionStorage.setItem(FOLLOW_PROMPT_KEY", body)
         self.assertIn('trackEvent("follow_prompt_shown", { country: admin', body)
-        self.assertIn("var FOLLOW_PROMPT_SESSION_CAP = 2;", js)
+        # SMA-1075 (Jan 2): one prompt per browser session, any country --
+        # the per-tab list plus a session cookie (no max-age) shared by tabs.
+        self.assertIn("var FOLLOW_PROMPT_SESSION_CAP = 1;", js)
+        self.assertIn('document.cookie = FOLLOW_PROMPT_COOKIE + "=1; path=/; SameSite=Lax"', body)
         self.assertIn("var FOLLOW_PROMPT_COOLDOWN_MS = 7 * 86400 * 1000;", js)
         used = re.search(r"function followPromptUsed\(admin\) \{(.*?)\n  \}", js, re.S).group(1)
         self.assertIn("seen.length >= FOLLOW_PROMPT_SESSION_CAP", used)
+        self.assertIn("followPromptCookieSet()", used)
         # "Not now" persists the dismissal (localStorage) and is tracked.
         dismiss = re.search(r"function dismissFollowPrompt\(\) \{(.*?)\n  \}", js, re.S).group(1)
         self.assertIn("rememberFollowDismiss(admin)", dismiss)
@@ -119,7 +123,11 @@ class CountryFollowTest(unittest.TestCase):
         # follow from the prompt confirms where to find it.
         js = open(os.path.join(main.STATIC_DIR, "app.js"), encoding="utf-8").read()
         self.assertIn('tr("follow_prompt_title", "Follow {country}?"', js)
-        self.assertIn("pinned to the top of the homepage with a count of its new stories", js)
+        # SMA-1075 (Jan 2): since SMA-1103 the strip is on every page.
+        self.assertIn("appears at the top of every page with a count of its new stories", js)
+        self.assertIn("One tap, no account.", js)
+        self.assertIn("Find it at the top of every page next time.", js)
+        self.assertNotIn("top of the homepage", js)
         self.assertIn('tr("follow_prompt_done_title", "★ Following {country}"', js)
         yes = re.search(r'followPromptYes\.addEventListener\("click", function \(\) \{(.*?)\n  \}\);', js, re.S).group(1)
         self.assertIn("confirmFollowPrompt(admin)", yes)
