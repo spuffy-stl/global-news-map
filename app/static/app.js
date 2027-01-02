@@ -178,6 +178,16 @@
     selectCountry(admin, true);
   });
 
+  // SMA-1117: server-rendered World in 5 teaser (homepage only). Links
+  // navigate normally (country page or /world-in-5); the event only
+  // measures use — value is the headline rank, 0 for the heading link.
+  var world5Teaser = document.getElementById("world5Teaser");
+  if (world5Teaser) world5Teaser.addEventListener("click", function (e) {
+    var a = e.target && e.target.closest ? e.target.closest("a[data-rank]") : null;
+    if (!a || !world5Teaser.contains(a)) return;
+    trackEvent("world5_teaser_click", { country: a.getAttribute("data-country") || "", value: a.getAttribute("data-rank") || "" });
+  });
+
   // SMA-927: lightweight country follow. Country deep links engage at
   // ~90% while the homepage sits at ~12-23% (SMA-892), and the passive
   // return badge has never been clicked (SMA-851) — visitors bond with a
@@ -272,9 +282,18 @@
   // (via="return"; via="click" if the tab never lost focus); the dwell
   // trigger is gone; the copy names the actual payoff (the homepage strip),
   // and a follow from the prompt confirms where to find it.
+  //
+  // SMA-1075 (Jan 2): 19 shown / 6 dismissed / 1 follow in 7d. The
+  // per-session cap counted distinct countries, so a reader browsing many
+  // countries was asked again on the next one. Now at most ONE prompt per
+  // browser session, any country: the per-tab list plus a session cookie
+  // (no max-age, so it ends with the browser session and covers new tabs).
+  // The per-country "Not now" cooldown is unchanged. The copy now names the
+  // strip's real home since SMA-1103: the top of every page.
   var FOLLOW_PROMPT_KEY = "gnm_follow_prompted";            // sessionStorage: JSON list of ADMIN names
   var FOLLOW_DISMISS_KEY = "gnm_follow_prompt_dismissed";   // localStorage: {ADMIN: dismissed-at ms}
-  var FOLLOW_PROMPT_SESSION_CAP = 2;
+  var FOLLOW_PROMPT_SESSION_CAP = 1;
+  var FOLLOW_PROMPT_COOKIE = "gnm_follow_prompted";       // session cookie: "1" once a prompt was shown
   var FOLLOW_PROMPT_COOLDOWN_MS = 7 * 86400 * 1000;
   var FOLLOW_PROMPT_CLICK_WAIT_MS = 1500; // tab still focused this long after a click -> show now
   var FOLLOW_PROMPT_DONE_MS = 5000;       // follow confirmation stays this long
@@ -313,9 +332,12 @@
       window.localStorage.setItem(FOLLOW_DISMISS_KEY, JSON.stringify(m));
     } catch (e) {}
   }
+  function followPromptCookieSet() {
+    return (document.cookie || "").split("; ").indexOf(FOLLOW_PROMPT_COOKIE + "=1") !== -1;
+  }
   function followPromptUsed(admin) {
     var seen = followPromptSession();
-    return seen.indexOf(admin) !== -1 || seen.length >= FOLLOW_PROMPT_SESSION_CAP;
+    return followPromptCookieSet() || seen.indexOf(admin) !== -1 || seen.length >= FOLLOW_PROMPT_SESSION_CAP;
   }
   function hideFollowPrompt() {
     followPromptCountry = null;
@@ -334,12 +356,13 @@
     seen.push(admin);
     followPromptSeen = seen;
     try { window.sessionStorage.setItem(FOLLOW_PROMPT_KEY, JSON.stringify(seen)); } catch (e) {}
+    try { document.cookie = FOLLOW_PROMPT_COOKIE + "=1; path=/; SameSite=Lax"; } catch (e) {}
     var f = findCountry(admin);
     var label = f ? (f.country.label || admin) : admin;
     followPromptCountry = admin;
     followPromptVia = via || "click";
     followPromptText.innerHTML = "<strong>" + esc(tr("follow_prompt_title", "Follow {country}?", { country: label })) +
-      "</strong> " + esc(tr("follow_prompt_body", "It gets pinned to the top of the homepage with a count of its new stories each time you come back. One tap, no account."));
+      "</strong> " + esc(tr("follow_prompt_body", "It appears at the top of every page with a count of its new stories each time you come back. One tap, no account."));
     followPromptYes.textContent = tr("follow_prompt_yes", "☆ Follow {country}", { country: label });
     followPromptNo.textContent = tr("follow_prompt_no", "Not now");
     followPrompt.classList.remove("done");
@@ -385,7 +408,7 @@
     var f = findCountry(admin);
     var label = f ? (f.country.label || admin) : admin;
     followPromptText.innerHTML = "<strong>" + esc(tr("follow_prompt_done_title", "★ Following {country}", { country: label })) +
-      "</strong> " + esc(tr("follow_prompt_done_body", "Find it at the top of the homepage next time."));
+      "</strong> " + esc(tr("follow_prompt_done_body", "Find it at the top of every page next time."));
     followPromptCountry = admin; // so a view change hides it (markActive)
     followPrompt.classList.add("done");
     followPrompt.classList.remove("hidden");

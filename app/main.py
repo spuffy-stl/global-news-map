@@ -986,6 +986,9 @@ def _render_index(request, lang):
         '<section class="map-col">\n    ' + _trending_strip(lang),
         1,
     )
+    # SMA-1117: the World in 5 teaser sits between the strips (trending,
+    # then the visitor's follow strip) and the map.
+    page = page.replace('<div class="map-wrap">', _world5_teaser() + '\n    <div class="map-wrap">', 1)
     return page
 
 
@@ -1580,6 +1583,41 @@ def _world5_item(rank, it):
         f'<div class="w5-body"><div class="w5-meta">{meta}</div>'
         f'<h2><a href="{url}" target="_blank" rel="noopener">{title}</a></h2>'
         f"{summary_html}{more_html}</div></li>"
+    )
+
+
+def _world5_teaser():
+    """SMA-1117: homepage teaser for /world-in-5 (world5_view ~1 likely-human
+    in 7d; the page was linked only from the header). Today's same five
+    headlines (_pick_world5 over the same pool, so the teaser and the page
+    always agree), each linking to its country page; the heading links to
+    /world-in-5. Real <a> tags, server-rendered under the trending strip.
+    Titles stay in their original language, like /world-in-5 itself."""
+    try:
+        items = _pick_world5(db.get_top_headlines(WORLD5_POOL))
+    except Exception:
+        log.exception("world-in-5 teaser: db unavailable")
+        return ""
+    lis = []
+    for rank, it in enumerate(items, start=1):
+        admin = it.get("country") or ""
+        if not admin:
+            continue
+        slug = country_slug(admin)
+        country = _SLUG_TO_COUNTRY.get(slug)
+        label = html.escape(_country_label(country) if country else admin)
+        lis.append(
+            f'<li><a href="/country/{slug}" data-country="{html.escape(admin, quote=True)}" '
+            f'data-rank="{rank}"><span class="w5t-country">{label}</span>'
+            f'<span class="w5t-title">{html.escape(it.get("title") or "")}</span></a></li>'
+        )
+    if not lis:
+        return ""
+    return (
+        '<section id="world5Teaser" class="w5-teaser" aria-labelledby="world5TeaserHead">'
+        '<h2 id="world5TeaserHead"><a href="/world-in-5" data-rank="0">'
+        '📰 World in 5 <span class="w5t-sub">today\u2019s top headlines →</span></a></h2>'
+        f'<ol>{"".join(lis)}</ol></section>'
     )
 
 

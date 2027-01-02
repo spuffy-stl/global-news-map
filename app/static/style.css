@@ -238,6 +238,25 @@ body {
 .trending-strip li a.active { background: var(--accent); border-color: var(--accent); color: #06121f; }
 .trending-strip .ts-count { font-size: 11.5px; font-weight: 700; color: var(--faint); }
 .trending-strip li a.active .ts-count { color: #06121f; }
+/* SMA-1117: homepage "World in 5" teaser under the strips: today's five
+   headlines, one ellipsised line each, so it stays compact above the map. */
+.w5-teaser {
+  margin: 12px 6px 0 14px; padding: 10px 14px;
+  background: rgba(20, 34, 62, 0.45); border: 1px solid rgba(120, 170, 255, 0.14);
+  border-radius: 14px;
+}
+.w5-teaser h2 { margin: 0 0 6px; font-size: 14px; }
+.w5-teaser h2 a { color: #d8f1ff; text-decoration: none; }
+.w5-teaser h2 a:hover, .w5-teaser h2 a:focus-visible { text-decoration: underline; }
+.w5-teaser .w5t-sub { font-weight: 600; font-size: 12.5px; color: var(--muted); }
+.w5-teaser ol { list-style: none; margin: 0; padding: 0; }
+.w5-teaser li a {
+  display: flex; align-items: baseline; gap: 8px; min-width: 0;
+  padding: 4px 0; font-size: 13.5px; color: var(--ink); text-decoration: none;
+}
+.w5-teaser li a:hover .w5t-title, .w5-teaser li a:focus-visible .w5t-title { text-decoration: underline; }
+.w5-teaser .w5t-country { flex: none; font-size: 12px; font-weight: 700; color: #9adcfa; }
+.w5-teaser .w5t-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* SMA-927: "You follow" strip — reuses the trending-strip layout (same
    classes), amber accent so it reads as the visitor's own list. */
 .follow-strip.hidden { display: none; }
@@ -519,6 +538,8 @@ p.hint.hook {
   .follow-prompt-actions { flex: 1 1 100%; }
   .follow-prompt-actions .btn { flex: 1 1 0; }
   .map-wrap { margin: 10px 10px 0; }
+  .w5-teaser { margin: 10px 10px 0; }
+  .w5-teaser li a { min-height: 44px; align-items: center; } /* SMA-1117: 44px tap rows */
   .chips { padding-left: 12px; }
   .zoom-tip { margin-left: 14px; }
   .trending-strip { flex-direction: column; align-items: stretch; gap: 6px; margin: 10px 10px 0; }
